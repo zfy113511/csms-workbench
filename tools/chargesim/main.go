@@ -2,6 +2,7 @@
 // It connects, sends a scripted sequence and answers CSMS requests with "Accepted".
 //
 //	go run ./tools/chargesim -url ws://127.0.0.1:9000/ocpp/SIM001 -proto ocpp2.0.1
+//	go run ./tools/chargesim -url ws://127.0.0.1:9000/ocpp/SIM21 -proto ocpp2.1   (also sends a 2.1 SEND frame)
 package main
 
 import (
@@ -62,7 +63,7 @@ func main() {
 	proto := flag.String("proto", "ocpp2.0.1", "comma-separated subprotocols to offer")
 	user := flag.String("user", "", "Basic Auth user (default: charger ID)")
 	pass := flag.String("pass", "", "Basic Auth password (empty = no auth header)")
-	script := flag.String("script", "basic", "basic | idle")
+	script := flag.String("script", "basic", "basic | idle | pnc16 (OCPP 1.6 Plug & Charge over DataTransfer) | price16 (1.6 transaction for California pricing)")
 	stay := flag.Duration("stay", 30*time.Second, "how long to stay connected after the script")
 	insecure := flag.Bool("insecure", false, "skip TLS certificate verification (wss with self-signed cert)")
 	flag.Parse()
@@ -119,7 +120,7 @@ func main() {
 				default:
 					send([]any{3, id, map[string]any{"status": "Accepted"}})
 				}
-			case 3, 4:
+			case 3, 4, 5:
 				pmu.Lock()
 				ch := pending[id]
 				delete(pending, id)
@@ -152,7 +153,58 @@ func main() {
 			}
 			call("DataTransfer", map[string]any{"vendorId": "sim"}, 40*time.Second)
 			call("SomethingCustom", map[string]any{}, 40*time.Second)
+			if strings.HasPrefix(ws.Subprotocol(), "ocpp2.1") {
+				// OCPP 2.1 SEND frame: one-way, the CSMS must not answer
+				send([]any{6, "sim-send-1", "NotifyPeriodicEventStream", map[string]any{"id": 1, "pending": 0, "basetime": now(),
+					"data": []any{map[string]any{"t": 0, "v": "230.1"}}}})
+			}
 		}
+	}
+	if *script == "pnc16" || *script == "price16" {
+		call("BootNotification", map[string]any{"chargePointVendor": "Sim", "chargePointModel": "Sim-16"}, 40*time.Second)
+		call("StatusNotification", map[string]any{"connectorId": 1, "errorCode": "NoError", "status": "Available"}, 40*time.Second)
+	}
+	if *script == "pnc16" {
+		// OCA application note "Using ISO 15118 Plug & Charge with OCPP 1.6": data is a JSON string
+		pnc := func(mid string, data any) {
+			b, _ := json.Marshal(data)
+			call("DataTransfer", map[string]any{"vendorId": "org.openchargealliance.iso15118pnc", "messageId": mid, "data": string(b)}, 60*time.Second)
+		}
+		pnc("SignCertificate", map[string]any{"csr": "-----BEGIN CERTIFICATE REQUEST-----\nMIIB...\n-----END CERTIFICATE REQUEST-----"})
+		pnc("Get15118EVCertificate", map[string]any{"iso15118SchemaVersion": "urn:iso:15118:2:2013:MsgDef", "action": "Install", "exiRequest": "AAECAw=="})
+		ocspRequest := map[string]any{
+			"hashAlgorithm":  "SHA256",
+			"issuerNameHash": strings.Repeat("a", 64),
+			"issuerKeyHash":  strings.Repeat("b", 64),
+			"serialNumber":   "01",
+			"responderURL":   "http://ocsp.example.com",
+		}
+		pnc("GetCertificateStatus", map[string]any{"ocspRequestData": ocspRequest})
+		pnc("Authorize", map[string]any{
+			"idToken":                     map[string]any{"idToken": "EMAID-SIM-0001"},
+			"iso15118CertificateHashData": []any{ocspRequest},
+		})
+		r := call("StartTransaction", map[string]any{"connectorId": 1, "idTag": "EMAID-SIM-0001", "meterStart": 0, "timestamp": now()}, 60*time.Second)
+		if r != nil {
+			log.Printf("   StartTransaction result: %s", r[2])
+		}
+	}
+	if *script == "price16" {
+		call("Authorize", map[string]any{"idTag": "CARD01"}, 40*time.Second)
+		r := call("StartTransaction", map[string]any{"connectorId": 1, "idTag": "CARD01", "meterStart": 0, "timestamp": now()}, 60*time.Second)
+		var tx any = 1
+		if r != nil {
+			var res map[string]any
+			_ = json.Unmarshal(r[2], &res)
+			tx = res["transactionId"]
+		}
+		for i := 1; i <= 2; i++ {
+			time.Sleep(2 * time.Second)
+			call("MeterValues", map[string]any{"connectorId": 1, "transactionId": tx, "meterValue": []any{map[string]any{"timestamp": now(),
+				"sampledValue": []any{map[string]any{"value": fmt.Sprint(i * 1000), "measurand": "Energy.Active.Import.Register", "unit": "Wh"}}}}}, 40*time.Second)
+		}
+		time.Sleep(2 * time.Second)
+		call("StopTransaction", map[string]any{"transactionId": tx, "meterStop": 3000, "timestamp": now(), "reason": "Local"}, 60*time.Second)
 	}
 	time.Sleep(*stay)
 	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "sim done"), time.Now().Add(time.Second))

@@ -8,11 +8,47 @@ import (
 
 // Policy decides how the CSMS answers one kind of request from the charger.
 type Policy struct {
-	Mode      string `json:"mode"` // auto | manual | delay | noreply | error
-	Preset    string `json:"preset,omitempty"`
-	DelayMs   int    `json:"delayMs,omitempty"`
-	ErrorCode string `json:"errorCode,omitempty"`
-	ErrorDesc string `json:"errorDesc,omitempty"`
+	Mode      string     `json:"mode"` // auto | manual | delay | noreply | error | raw
+	Preset    string     `json:"preset,omitempty"`
+	DelayMs   int        `json:"delayMs,omitempty"`
+	ErrorCode string     `json:"errorCode,omitempty"`
+	ErrorDesc string     `json:"errorDesc,omitempty"`
+	Raw       string     `json:"raw,omitempty"`   // raw mode: the whole reply frame as a template ({{msgId}} = the request's ID)
+	After     []FollowUp `json:"after,omitempty"` // CSMS calls sent automatically once the request has been handled
+	Rules     []Rule     `json:"rules,omitempty"` // conditional variants, first match wins (only on the action's own policy)
+}
+
+// Rule replaces the action's policy when all of its conditions match the request.
+type Rule struct {
+	Name  string `json:"name,omitempty"`
+	Off   bool   `json:"off,omitempty"`
+	Conds []Cond `json:"conds"`
+	Then  Policy `json:"then"`
+}
+
+// Cond tests one field of the request (dotted path, * = any array element) or a counter:
+// $count (this action on this connection, the current request included), $chargerCount
+// (same, across reconnects of this charger ID) and $chargerId.
+type Cond struct {
+	Field string `json:"field"`
+	Op    string `json:"op"` // eq ne in notin contains notcontains prefix regex exists missing gt ge lt le
+	Value string `json:"value,omitempty"`
+}
+
+// FollowUp is a CSMS call scheduled after a request has been handled.
+type FollowUp struct {
+	Action   string  `json:"action"`
+	Preset   string  `json:"preset,omitempty"`
+	Payload  string  `json:"payload,omitempty"` // custom template; overrides Preset when set
+	DelaySec float64 `json:"delaySec"`
+}
+
+// PolicySet is a named set of reply policies that can be applied to a connection.
+type PolicySet struct {
+	Name     string            `json:"name"`
+	Catalog  string            `json:"catalog"`
+	Desc     string            `json:"desc,omitempty"`
+	Policies map[string]Policy `json:"policies"`
 }
 
 type Preset struct {
@@ -45,6 +81,8 @@ type Config struct {
 	CallTimeoutSec      int                          `json:"callTimeoutSec"`
 	DefaultPolicies     map[string]map[string]Policy `json:"defaultPolicies"` // catalog -> action -> policy
 	UserPresets         map[string][]Preset          `json:"userPresets"`     // "catalog|action|req|res" -> presets
+	PolicySets          []PolicySet                  `json:"policySets"`
+	Lang                string                       `json:"lang"` // zh | en | ja | "" (not chosen yet)
 }
 
 func defaultConfig() Config {
@@ -102,6 +140,9 @@ func (c *Config) normalize() {
 	}
 	if c.AuthPasswords == nil {
 		c.AuthPasswords = []AuthEntry{}
+	}
+	if c.PolicySets == nil {
+		c.PolicySets = []PolicySet{}
 	}
 }
 

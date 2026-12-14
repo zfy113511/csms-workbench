@@ -44,11 +44,11 @@ func openBrowser(url string) {
 }
 
 func main() {
-	uiAddr := flag.String("ui", "127.0.0.1:8180", "管理界面监听地址（默认只允许本机访问）")
-	dataDir := flag.String("data", "", "数据目录（配置、日志、证书），默认为程序所在目录下的 csms-data")
-	noBrowser := flag.Bool("no-browser", false, "启动时不自动打开浏览器")
-	showVersion := flag.Bool("version", false, "显示版本")
-	webDir := flag.String("webdir", "", "（开发用）从此目录读取界面文件，而不是使用内置文件")
+	uiAddr := flag.String("ui", "127.0.0.1:8180", "web UI address (default: this computer only) / 管理界面监听地址")
+	dataDir := flag.String("data", "", "data folder for config, logs and certificates (default: csms-data next to the program) / 数据目录")
+	noBrowser := flag.Bool("no-browser", false, "do not open the browser at start / 启动时不打开浏览器")
+	showVersion := flag.Bool("version", false, "print the version / 显示版本")
+	webDir := flag.String("webdir", "", "(development) serve the web UI from this folder instead of the built-in files")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("CSMS Workbench", appVersion)
@@ -58,12 +58,12 @@ func main() {
 		*dataDir = defaultDataDir()
 	}
 	if err := os.MkdirAll(*dataDir, 0o755); err != nil {
-		log.Fatalf("无法创建数据目录 %s：%v", *dataDir, err)
+		log.Fatalf("cannot create data folder %s: %v", *dataDir, err)
 	}
 
 	app, err := newApp(*dataDir)
 	if err != nil {
-		log.Fatalf("初始化失败：%v", err)
+		log.Fatalf("init failed: %v", err)
 	}
 	app.webDir = *webDir
 
@@ -79,7 +79,7 @@ func main() {
 		}
 	}
 	if err != nil {
-		log.Fatalf("无法启动管理界面：%v", err)
+		log.Fatalf("cannot start the web UI: %v", err)
 	}
 	uiHost := host
 	if uiHost == "0.0.0.0" || uiHost == "" {
@@ -88,18 +88,18 @@ func main() {
 	url := fmt.Sprintf("http://%s:%d/", uiHost, ln.Addr().(*net.TCPAddr).Port)
 
 	fmt.Println("==============================================")
-	fmt.Println(" CSMS Workbench", appVersion, "— OCPP 测试用 CSMS")
+	fmt.Println(" CSMS Workbench", appVersion, T("— OCPP 测试用 CSMS"))
 	fmt.Println("==============================================")
-	fmt.Println(" 管理界面：", url)
-	fmt.Println(" 数据目录：", *dataDir)
-	fmt.Println(" 关闭此窗口即退出程序。")
+	fmt.Println(T(" 管理界面："), url)
+	fmt.Println(T(" 数据目录："), *dataDir)
+	fmt.Println(T(" 关闭此窗口即退出程序。"))
 	fmt.Println()
 
 	if app.cfg.AutoStart {
 		if err := app.startListener(); err != nil {
-			fmt.Println(" OCPP 服务未能启动：", err)
+			fmt.Println(T(" OCPP 服务未能启动："), err)
 		} else {
-			fmt.Printf(" OCPP 服务监听：%s:%d\n", app.cfg.ListenIP, app.cfg.Port)
+			fmt.Println(T(" OCPP 服务监听：%s:%d", app.cfg.ListenIP, app.cfg.Port))
 		}
 	}
 	if !*noBrowser {

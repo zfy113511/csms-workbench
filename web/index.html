@@ -11,10 +11,11 @@
 <header>
   <div class="brand">⚡ CSMS Workbench <small id="app-version"></small></div>
   <nav>
-    <button data-page="work" class="active">工作台</button>
-    <button data-page="manual">手册</button>
-    <button data-page="settings">设置</button>
+    <button data-page="work" class="active" data-i18n>工作台</button>
+    <button data-page="manual" data-i18n>手册</button>
+    <button data-page="settings" data-i18n>设置</button>
   </nav>
+  <select id="lang-sel" class="lang-sel" title="Language / 语言 / 言語"></select>
   <div class="server-status">
     <span class="dot" id="srv-dot"></span>
     <span id="srv-text">…</span>
@@ -22,19 +23,19 @@
     <button class="btn small" id="srv-toggle">…</button>
   </div>
 </header>
-<div class="ui-offline" id="ui-offline">与 CSMS Workbench 程序的连接已断开（程序是否已关闭？），正在重连…</div>
+<div class="ui-offline" id="ui-offline" data-i18n>与 CSMS Workbench 程序的连接已断开（程序是否已关闭？），正在重连…</div>
 <main>
   <!-- workbench -->
   <section class="page active" id="page-work">
     <aside id="sidebar">
       <div id="hs-wrap" style="display:none">
-        <div class="sec-title">等待确认的连接请求</div>
+        <div class="sec-title" data-i18n>等待确认的连接请求</div>
         <div id="hs-list"></div>
       </div>
-      <div class="sec-title">连接 <span class="grow"></span><button class="btn small" id="btn-clear-closed" title="移除所有已关闭的连接">清理已关闭</button></div>
+      <div class="sec-title" data-i18n>连接 <span class="grow"></span><button class="btn small" id="btn-clear-closed" title="移除所有已关闭的连接" data-i18n>清理已关闭</button></div>
       <div id="conn-list"></div>
       <div id="sys-box">
-        <div class="sec-title">系统事件</div>
+        <div class="sec-title" data-i18n>系统事件</div>
         <div id="sys-list"></div>
       </div>
     </aside>
@@ -44,21 +45,21 @@
         <div class="conn-head" id="conn-head"></div>
         <div class="pending-banner" id="pending-banner"></div>
         <div class="tabs" id="conn-tabs">
-          <button data-tab="log" class="active">消息日志</button>
-          <button data-tab="pending">待回复<span class="count" id="pending-count" style="display:none"></span></button>
-          <button data-tab="send">发送指令</button>
-          <button data-tab="policy">回复策略</button>
-          <button data-tab="control">连接控制</button>
-          <button data-tab="hs">握手信息</button>
+          <button data-tab="log" class="active" data-i18n>消息日志</button>
+          <button data-tab="pending" data-i18n>待回复<span class="count" id="pending-count" style="display:none"></span></button>
+          <button data-tab="send" data-i18n>发送指令</button>
+          <button data-tab="policy" data-i18n>回复策略</button>
+          <button data-tab="control" data-i18n>连接控制</button>
+          <button data-tab="hs" data-i18n>握手信息</button>
         </div>
         <div class="tab-body active" id="tab-log">
           <div class="log-tools">
             <input type="text" id="log-filter" placeholder="筛选（Action、消息 ID、内容）" style="width:260px">
-            <label class="check"><input type="checkbox" id="log-hide-hb"> 隐藏 Heartbeat</label>
-            <label class="check"><input type="checkbox" id="log-hide-ping" checked> 隐藏 Ping/Pong</label>
-            <label class="check"><input type="checkbox" id="log-autoscroll" checked> 自动滚动</label>
+            <label class="check" data-i18n><input type="checkbox" id="log-hide-hb"> 隐藏 Heartbeat</label>
+            <label class="check" data-i18n><input type="checkbox" id="log-hide-ping" checked> 隐藏 Ping/Pong</label>
+            <label class="check" data-i18n><input type="checkbox" id="log-autoscroll" checked> 自动滚动</label>
             <span class="grow"></span>
-            <span class="hint">↓ 充电桩→CSMS　↑ CSMS→充电桩</span>
+            <span class="hint" data-i18n>↓ 充电桩→CSMS　↑ CSMS→充电桩</span>
           </div>
           <div id="log-list"></div>
         </div>

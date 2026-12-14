@@ -1,0 +1,622 @@
+{
+  "key": "ocpp2.1", "extends": "ocpp2.0.1", "title": "OCPP 2.1",
+  "note": "OCPP 2.1 = OCPP 2.0.1 的全部消息 + 下列新增消息。新增消息按 OCPP 2.1 规范整理，未在真实 2.1 充电桩上验证，字段请以规范原文为准。",
+  "categories": ["电池更换", "双向充电与动态调度", "分布式能源（DER）控制", "周期事件流", "费率与支付"],
+  "patch": {"NotifyEVChargingNeeds": {"responsePresets": [{"name": "NoChargingProfile（2.1）", "payload": {"status": "NoChargingProfile"}}]}},
+  "messages": [
+    {
+      "action": "BatterySwap", "dir": "cs2csms", "cat": "电池更换",
+      "summary": "电池更换站上报电池放入或取出。",
+      "desc": "用于换电站：用户插入/取出电池时上报。<code>requestId</code> 对应 CSMS 发出的 RequestBatterySwap；CSMS 回复空对象即可。",
+      "req": [
+        ["eventType", "BatterySwapEventEnumType", "1", "BatteryIn = 放入，BatteryOut = 取出，BatteryOutTimeout = 取出超时"],
+        ["requestId", "integer", "1", "对应 RequestBatterySwap 的 requestId"],
+        ["idToken", "IdTokenType", "1", "身份标识（卡号等）"],
+        ["batteryData", "BatteryDataType", "1..*", "电池信息"],
+        ["batteryData.evseId", "integer", "1", "电池槽位（EVSE）编号"],
+        ["batteryData.serialNumber", "string[50]", "1", "电池序列号"],
+        ["batteryData.soC", "decimal", "1", "电量（%）"],
+        ["batteryData.soH", "decimal", "1", "健康度（%）"],
+        ["batteryData.productionDate", "dateTime", "0..1", "生产日期"],
+        ["batteryData.vendorInfo", "string[500]", "0..1", "厂商自定义信息"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例：电池放入", "payload": {"eventType": "BatteryIn", "requestId": 1, "idToken": {"idToken": "CARD01", "type": "ISO14443"}, "batteryData": [{"evseId": 1, "serialNumber": "BAT-0001", "soC": 20, "soH": 95}]}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "RequestBatterySwap", "dir": "csms2cs", "cat": "电池更换",
+      "summary": "CSMS 请求换电站为某个身份标识进行电池更换。",
+      "desc": "换电站接受后，会在电池放入/取出时用 BatterySwap 上报，<code>requestId</code> 相同。",
+      "req": [
+        ["idToken", "IdTokenType", "1", "身份标识（卡号等）"],
+        ["requestId", "integer", "1", "请求编号，之后的 BatterySwap 会带上"]
+      ],
+      "res": [
+        ["status", "GenericStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "为 CARD01 换电", "payload": {"requestId": "{{seq}}", "idToken": {"idToken": "CARD01", "type": "ISO14443"}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyAllowedEnergyTransfer", "dir": "csms2cs", "cat": "双向充电与动态调度",
+      "summary": "通知充电桩本次交易允许的能量传输方式（例如是否允许双向放电）。",
+      "desc": "用于 ISO 15118-20 / 双向充电（V2X）。CSMS 根据合约限制本次交易可以使用的能量传输模式。",
+      "req": [
+        ["transactionId", "string[36]", "1", "交易 ID"],
+        ["allowedEnergyTransfer", "EnergyTransferModeEnumType", "1..*", "允许的能量传输方式"]
+      ],
+      "res": [
+        ["status", "NotifyAllowedEnergyTransferStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "只允许直流充电（不允许放电）", "payload": {"transactionId": "{{lastTx}}", "allowedEnergyTransfer": ["DC"]}},
+        {"name": "允许直流双向（DC_BPT）", "payload": {"transactionId": "{{lastTx}}", "allowedEnergyTransfer": ["DC", "DC_BPT"]}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyPriorityCharging", "dir": "cs2csms", "cat": "双向充电与动态调度",
+      "summary": "充电桩通知 CSMS：某笔交易的优先充电已开启或关闭。",
+      "desc": "通常由用户在充电桩上选择“优先充电”触发，或是 UsePriorityCharging 的结果。CSMS 回复空对象。",
+      "req": [
+        ["transactionId", "string[36]", "1", "交易 ID"],
+        ["activated", "boolean", "1", "true = 已开启优先充电"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例：已开启", "payload": {"transactionId": "TX-1", "activated": true}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "UsePriorityCharging", "dir": "csms2cs", "cat": "双向充电与动态调度",
+      "summary": "CSMS 请求开启或关闭某笔交易的优先充电。",
+      "desc": "优先充电使用充电桩上预先配置的优先充电配置（PriorityCharging 用途的 ChargingProfile）。没有这类配置时返回 NoProfile。",
+      "req": [
+        ["transactionId", "string[36]", "1", "交易 ID"],
+        ["activate", "boolean", "1", "true = 开启，false = 关闭"]
+      ],
+      "res": [
+        ["status", "PriorityChargingStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "开启最近交易的优先充电", "payload": {"transactionId": "{{lastTx}}", "activate": true}},
+        {"name": "关闭最近交易的优先充电", "payload": {"transactionId": "{{lastTx}}", "activate": false}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "PullDynamicScheduleUpdate", "dir": "cs2csms", "cat": "双向充电与动态调度",
+      "summary": "充电桩向 CSMS 拉取动态充电计划的最新设定值。",
+      "desc": "用于 <code>chargingProfileKind = Dynamic</code> 的充电配置：充电桩按配置中的更新间隔向 CSMS 询问最新的限值或设定点。",
+      "req": [
+        ["chargingProfileId", "integer", "1", "动态充电配置的 ID"]
+      ],
+      "res": [
+        ["scheduleUpdate", "ChargingScheduleUpdateType", "0..1", "最新的限值/设定点：limit、limit_L2、limit_L3、dischargeLimit、setpoint、setpointReactive 等"],
+        ["status", "ChargingProfileStatusEnumType", "1", "Accepted / Rejected"],
+        ["statusInfo", "StatusInfoType", "0..1", "补充说明"]
+      ],
+      "requestPresets": [
+        {"name": "示例", "payload": {"chargingProfileId": 1}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted + 限值 16", "payload": {"status": "Accepted", "scheduleUpdate": {"limit": 16}}},
+        {"name": "Accepted + 限值 6（降功率）", "payload": {"status": "Accepted", "scheduleUpdate": {"limit": 6}}},
+        {"name": "Accepted + 放电设定点 -10", "payload": {"status": "Accepted", "scheduleUpdate": {"setpoint": -10}}},
+        {"name": "Accepted（不更新）", "payload": {"status": "Accepted"}},
+        {"name": "Rejected", "payload": {"status": "Rejected"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "UpdateDynamicSchedule", "dir": "csms2cs", "cat": "双向充电与动态调度",
+      "summary": "CSMS 主动推送动态充电配置的新设定值。",
+      "desc": "与 PullDynamicScheduleUpdate 相对：不等充电桩来拉取，直接下发新的限值或设定点。",
+      "req": [
+        ["chargingProfileId", "integer", "1", "动态充电配置的 ID"],
+        ["scheduleUpdate", "ChargingScheduleUpdateType", "1", "新的限值/设定点"]
+      ],
+      "res": [
+        ["status", "ChargingProfileStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "限值改为 16", "payload": {"chargingProfileId": 1, "scheduleUpdate": {"limit": 16}}},
+        {"name": "限值改为 6", "payload": {"chargingProfileId": 1, "scheduleUpdate": {"limit": 6}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyDERAlarm", "dir": "cs2csms", "cat": "分布式能源（DER）控制",
+      "summary": "充电桩上报分布式能源（DER）告警，例如电网电压或频率异常。",
+      "desc": "告警开始和结束都会上报（结束时 <code>alarmEnded = true</code>）。CSMS 回复空对象。",
+      "req": [
+        ["controlType", "DERControlEnumType", "1", "与告警相关的控制类型"],
+        ["gridEventFault", "GridEventFaultEnumType", "0..1", "电网故障类型"],
+        ["alarmEnded", "boolean", "0..1", "true = 告警结束"],
+        ["timestamp", "dateTime", "1", "发生时间"],
+        ["extraInfo", "string[200]", "0..1", "附加信息"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例：过压告警", "payload": {"controlType": "HVMustTrip", "gridEventFault": "OverVoltage", "timestamp": "{{now}}"}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyDERStartStop", "dir": "cs2csms", "cat": "分布式能源（DER）控制",
+      "summary": "充电桩上报某个 DER 控制开始或停止生效。",
+      "desc": "CSMS 回复空对象。<code>supersededIds</code> 列出被这个控制取代的其他控制。",
+      "req": [
+        ["controlId", "string[36]", "1", "控制 ID"],
+        ["started", "boolean", "1", "true = 开始生效，false = 停止"],
+        ["timestamp", "dateTime", "1", "时间"],
+        ["supersededIds", "string[36]", "0..24", "被取代的控制 ID"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例", "payload": {"controlId": "ctl-1", "started": true, "timestamp": "{{now}}"}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "ReportDERControl", "dir": "cs2csms", "cat": "分布式能源（DER）控制",
+      "summary": "充电桩上报 GetDERControl 查询到的 DER 控制（可分多条发送）。",
+      "desc": "<code>tbc = true</code> 表示后面还有。每种控制类型有各自的字段（curve、enterService、fixedPFAbsorb、fixedPFInject、fixedVar、freqDroop、gradient、limitMaxDischarge 等）。CSMS 回复空对象。",
+      "req": [
+        ["requestId", "integer", "1", "对应 GetDERControl 的 requestId"],
+        ["tbc", "boolean", "0..1", "true = 还有后续"],
+        ["(各类控制)", "DER*Type", "0..*", "按控制类型分组的列表"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例", "payload": {"requestId": 1}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "SetDERControl", "dir": "csms2cs", "cat": "分布式能源（DER）控制",
+      "summary": "CSMS 设置一个 DER 控制（例如固定功率因数、电压-无功曲线、最大放电限值）。",
+      "desc": "根据 <code>controlType</code> 填写对应的字段（如 fixedPFAbsorb、curve、limitMaxDischarge）。<code>isDefault = true</code> 表示设置默认控制。字段结构较多，请以 OCPP 2.1 规范为准。",
+      "req": [
+        ["isDefault", "boolean", "1", "true = 默认控制"],
+        ["controlId", "string[36]", "1", "控制 ID"],
+        ["controlType", "DERControlEnumType", "1", "控制类型"],
+        ["(控制参数)", "DER*Type", "0..1", "与 controlType 对应的参数对象"]
+      ],
+      "res": [
+        ["status", "DERControlStatusEnumType", "1", "处理结果"],
+        ["supersededIds", "string[36]", "0..24", "被这个控制取代的控制 ID"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "固定功率因数（吸收）0.95", "payload": {"isDefault": false, "controlId": "ctl-{{seq}}", "controlType": "FixedPFAbsorb", "fixedPFAbsorb": {"priority": 1, "displacement": 0.95, "excitation": false}}},
+        {"name": "最大放电限值 50%", "payload": {"isDefault": false, "controlId": "ctl-{{seq}}", "controlType": "LimitMaxDischarge", "limitMaxDischarge": {"priority": 1, "pctMaxDischargePower": 50}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": ["DER 控制的参数结构较复杂，预设只是示例，请对照规范和充电桩支持的控制类型修改。"]
+    },
+    {
+      "action": "GetDERControl", "dir": "csms2cs", "cat": "分布式能源（DER）控制",
+      "summary": "CSMS 查询充电桩上的 DER 控制，结果通过 ReportDERControl 上报。",
+      "desc": "不带过滤条件时返回全部控制。",
+      "req": [
+        ["requestId", "integer", "1", "请求编号"],
+        ["isDefault", "boolean", "0..1", "只查默认控制"],
+        ["controlType", "DERControlEnumType", "0..1", "只查某种控制"],
+        ["controlId", "string[36]", "0..1", "只查某个控制"]
+      ],
+      "res": [
+        ["status", "DERControlStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "查询全部", "payload": {"requestId": "{{seq}}"}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "ClearDERControl", "dir": "csms2cs", "cat": "分布式能源（DER）控制",
+      "summary": "CSMS 清除 DER 控制。",
+      "desc": "可以按 controlId 或 controlType 清除。",
+      "req": [
+        ["isDefault", "boolean", "1", "true = 清除默认控制"],
+        ["controlType", "DERControlEnumType", "0..1", "按类型清除"],
+        ["controlId", "string[36]", "0..1", "按 ID 清除"]
+      ],
+      "res": [
+        ["status", "DERControlStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "清除全部非默认控制", "payload": {"isDefault": false}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "OpenPeriodicEventStream", "dir": "cs2csms", "cat": "周期事件流",
+      "summary": "充电桩请求开启一个周期事件流，用于高频上报某个监控变量。",
+      "desc": "CSMS 接受后，充电桩用 NotifyPeriodicEventStream（SEND 帧，不需要回复）持续推送数据。",
+      "req": [
+        ["constantStreamData", "ConstantStreamDataType", "1", "事件流定义"],
+        ["constantStreamData.id", "integer", "1", "事件流 ID"],
+        ["constantStreamData.variableMonitoringId", "integer", "1", "对应的变量监控 ID"],
+        ["constantStreamData.params", "PeriodicEventStreamParamsType", "1", "interval = 上报间隔（秒），values = 每次上报的条数"]
+      ],
+      "res": [
+        ["status", "GenericStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "示例", "payload": {"constantStreamData": {"id": 1, "variableMonitoringId": 1, "params": {"interval": 10, "values": 10}}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}},
+        {"name": "Rejected", "payload": {"status": "Rejected"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyPeriodicEventStream", "dir": "cs2csms", "cat": "周期事件流",
+      "send": true,
+      "summary": "周期事件流的数据推送。以 SEND 帧发送，CSMS 不回复。",
+      "desc": "帧格式为 <code>[6, 消息ID, \"NotifyPeriodicEventStream\", {...}]</code>。<code>data[].t</code> 是相对 <code>basetime</code> 的秒数，<code>data[].v</code> 是数值（字符串）。",
+      "req": [
+        ["id", "integer", "1", "事件流 ID"],
+        ["pending", "integer", "1", "还未发送的数据条数"],
+        ["basetime", "dateTime", "1", "基准时间"],
+        ["data", "StreamDataElementType", "1..*", "数据"],
+        ["data.t", "decimal", "1", "相对 basetime 的秒数"],
+        ["data.v", "string[2500]", "1", "值"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例", "payload": {"id": 1, "pending": 0, "basetime": "{{now}}", "data": [{"t": 0, "v": "230.1"}, {"t": 1, "v": "229.8"}]}}
+      ],
+      "responsePresets": [],
+      "notes": ["这是 OCPP 2.1 的 SEND 消息：CSMS 不会、也不应该回复。它在日志中显示为 SEND。"]
+    },
+    {
+      "action": "ClosePeriodicEventStream", "dir": "cs2csms", "cat": "周期事件流",
+      "summary": "充电桩关闭一个周期事件流。",
+      "desc": "CSMS 回复空对象。",
+      "req": [
+        ["id", "integer", "1", "事件流 ID"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例", "payload": {"id": 1}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "AdjustPeriodicEventStream", "dir": "csms2cs", "cat": "周期事件流",
+      "summary": "CSMS 调整周期事件流的上报间隔或条数。",
+      "desc": "",
+      "req": [
+        ["id", "integer", "1", "事件流 ID"],
+        ["params", "PeriodicEventStreamParamsType", "1", "interval = 上报间隔（秒），values = 每次上报的条数"]
+      ],
+      "res": [
+        ["status", "GenericStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "改为每 5 秒", "payload": {"id": 1, "params": {"interval": 5, "values": 5}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "GetPeriodicEventStream", "dir": "csms2cs", "cat": "周期事件流",
+      "summary": "CSMS 查询充电桩当前开启的周期事件流。",
+      "desc": "",
+      "req": [],
+      "res": [
+        ["constantStreamData", "ConstantStreamDataType", "0..*", "当前的事件流列表"]
+      ],
+      "requestPresets": [
+        {"name": "查询", "payload": {}}
+      ],
+      "responsePresets": [
+        {"name": "示例：无事件流", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifySettlement", "dir": "cs2csms", "cat": "费率与支付",
+      "summary": "充电桩上报（信用卡等）支付终端的结算结果。",
+      "desc": "用于集成支付终端的充电桩。CSMS 可以在回复中提供收据链接，充电桩可显示给用户（如二维码）。",
+      "req": [
+        ["transactionId", "string[36]", "0..1", "交易 ID"],
+        ["pspRef", "string[255]", "1", "支付服务商的交易参考号"],
+        ["status", "PaymentStatusEnumType", "1", "Settled / Canceled / Rejected / Failed"],
+        ["statusInfo", "string[500]", "0..1", "说明"],
+        ["settlementAmount", "decimal", "1", "结算金额"],
+        ["settlementTime", "dateTime", "1", "结算时间"],
+        ["receiptId", "string[50]", "0..1", "收据编号"],
+        ["receiptUrl", "string[2000]", "0..1", "收据链接"],
+        ["vatCompany", "AddressType", "0..1", "开票公司"],
+        ["vatNumber", "string[20]", "0..1", "税号"]
+      ],
+      "res": [
+        ["receiptUrl", "string[2000]", "0..1", "收据链接"],
+        ["receiptId", "string[50]", "0..1", "收据编号"]
+      ],
+      "requestPresets": [
+        {"name": "示例：已结算", "payload": {"transactionId": "TX-1", "pspRef": "PSP-0001", "status": "Settled", "settlementAmount": 1200, "settlementTime": "{{now}}"}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}},
+        {"name": "返回收据链接", "payload": {"receiptUrl": "https://example.com/receipt/{{seq}}", "receiptId": "R-{{seq}}"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyWebPaymentStarted", "dir": "csms2cs", "cat": "费率与支付",
+      "summary": "CSMS 通知充电桩：用户已开始网页（扫码）支付。",
+      "desc": "充电桩可在屏幕上提示“支付进行中”，并在 <code>timeout</code> 秒内等待。",
+      "req": [
+        ["evseId", "integer", "1", "EVSE 编号"],
+        ["timeout", "integer", "1", "等待时间（秒）"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "EVSE 1，等待 60 秒", "payload": {"evseId": 1, "timeout": 60}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "NotifyQRCodeScanned", "dir": "cs2csms", "cat": "费率与支付",
+      "summary": "充电桩通知 CSMS：屏幕上的二维码已被扫描。",
+      "desc": "用于扫码支付流程。CSMS 回复空对象。",
+      "req": [
+        ["evseId", "integer", "1", "EVSE 编号"],
+        ["timeout", "integer", "1", "等待支付的时间（秒）"]
+      ],
+      "res": [],
+      "requestPresets": [
+        {"name": "示例", "payload": {"evseId": 1, "timeout": 60}}
+      ],
+      "responsePresets": [
+        {"name": "空回复 {}", "payload": {}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "VatNumberValidation", "dir": "cs2csms", "cat": "费率与支付",
+      "summary": "充电桩请求 CSMS 校验用户输入的税号（开具发票用）。",
+      "desc": "CSMS 返回校验结果，Accepted 时可附带公司名称和地址。",
+      "req": [
+        ["vatNumber", "string[20]", "1", "税号"],
+        ["evseId", "integer", "0..1", "EVSE 编号"]
+      ],
+      "res": [
+        ["vatNumber", "string[20]", "1", "税号（原样返回）"],
+        ["evseId", "integer", "0..1", "EVSE 编号"],
+        ["status", "GenericStatusEnumType", "1", "Accepted = 有效，Rejected = 无效"],
+        ["company", "AddressType", "0..1", "公司名称和地址"],
+        ["statusInfo", "StatusInfoType", "0..1", "补充说明"]
+      ],
+      "requestPresets": [
+        {"name": "示例", "payload": {"vatNumber": "T1234567890123", "evseId": 1}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted + 公司信息", "payload": {"vatNumber": "{{req.vatNumber}}", "status": "Accepted", "company": {"name": "Test Company", "address1": "1-1 Test Street", "city": "Tokyo", "country": "JP"}}},
+        {"name": "Rejected", "payload": {"vatNumber": "{{req.vatNumber}}", "status": "Rejected"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "SetDefaultTariff", "dir": "csms2cs", "cat": "费率与支付",
+      "summary": "CSMS 设置充电桩（或某个 EVSE）的默认费率。",
+      "desc": "<code>evseId = 0</code> 表示整台充电桩。费率结构较复杂，预设只是简单示例。",
+      "req": [
+        ["evseId", "integer", "1", "EVSE 编号，0 = 整台充电桩"],
+        ["tariff", "TariffType", "1", "费率"],
+        ["tariff.tariffId", "string[60]", "1", "费率 ID"],
+        ["tariff.currency", "string[3]", "1", "货币代码，如 JPY、EUR"],
+        ["tariff.energy", "TariffEnergyType", "0..1", "按电量计价：prices[].priceKwh 为每 kWh 单价"],
+        ["tariff.chargingTime", "TariffTimeType", "0..1", "按充电时间计价"],
+        ["tariff.idleTime", "TariffTimeType", "0..1", "按占位时间计价"],
+        ["tariff.fixedFee", "TariffFixedType", "0..1", "固定费用"],
+        ["tariff.minCost / maxCost", "PriceType", "0..1", "最低 / 最高费用"],
+        ["tariff.description", "MessageContentType", "0..*", "费率说明（可多语言）"],
+        ["tariff.validFrom", "dateTime", "0..1", "生效时间"]
+      ],
+      "res": [
+        ["status", "TariffSetStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "整桩：每 kWh 50 日元", "payload": {"evseId": 0, "tariff": {"tariffId": "T-{{seq}}", "currency": "JPY", "energy": {"prices": [{"priceKwh": 50}]}}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": ["费率字段请以 OCPP 2.1 规范为准；可以先用 GetTariffs 读出充电桩上现有的费率作为参考。"]
+    },
+    {
+      "action": "ChangeTransactionTariff", "dir": "csms2cs", "cat": "费率与支付",
+      "summary": "CSMS 修改进行中交易的费率。",
+      "desc": "",
+      "req": [
+        ["transactionId", "string[36]", "1", "交易 ID"],
+        ["tariff", "TariffType", "1", "费率"],
+        ["tariff.tariffId", "string[60]", "1", "费率 ID"],
+        ["tariff.currency", "string[3]", "1", "货币代码，如 JPY、EUR"],
+        ["tariff.energy", "TariffEnergyType", "0..1", "按电量计价：prices[].priceKwh 为每 kWh 单价"],
+        ["tariff.chargingTime", "TariffTimeType", "0..1", "按充电时间计价"],
+        ["tariff.idleTime", "TariffTimeType", "0..1", "按占位时间计价"],
+        ["tariff.fixedFee", "TariffFixedType", "0..1", "固定费用"],
+        ["tariff.minCost / maxCost", "PriceType", "0..1", "最低 / 最高费用"],
+        ["tariff.description", "MessageContentType", "0..*", "费率说明（可多语言）"],
+        ["tariff.validFrom", "dateTime", "0..1", "生效时间"]
+      ],
+      "res": [
+        ["status", "TariffChangeStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "最近交易：每 kWh 60 日元", "payload": {"transactionId": "{{lastTx}}", "tariff": {"tariffId": "T-{{seq}}", "currency": "JPY", "energy": {"prices": [{"priceKwh": 60}]}}}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "GetTariffs", "dir": "csms2cs", "cat": "费率与支付",
+      "summary": "CSMS 查询充电桩上的费率。",
+      "desc": "",
+      "req": [
+        ["evseId", "integer", "1", "EVSE 编号，0 = 整台充电桩"]
+      ],
+      "res": [
+        ["status", "TariffGetStatusEnumType", "1", "Accepted / Rejected / NoTariff"],
+        ["tariffAssignments", "TariffAssignmentType", "0..*", "费率及其适用范围"],
+        ["statusInfo", "StatusInfoType", "0..1", "补充说明"]
+      ],
+      "requestPresets": [
+        {"name": "查询整桩", "payload": {"evseId": 0}}
+      ],
+      "responsePresets": [
+        {"name": "NoTariff", "payload": {"status": "NoTariff"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "ClearTariffs", "dir": "csms2cs", "cat": "费率与支付",
+      "summary": "CSMS 清除充电桩上的费率。",
+      "desc": "不填 tariffIds 表示全部。",
+      "req": [
+        ["tariffIds", "string[60]", "0..*", "要清除的费率 ID"],
+        ["evseId", "integer", "0..1", "EVSE 编号"]
+      ],
+      "res": [
+        ["clearTariffsResult", "ClearTariffsResultType", "1..*", "每个费率的清除结果（tariffId、status = Accepted / Rejected / NoTariff）"]
+      ],
+      "requestPresets": [
+        {"name": "清除全部", "payload": {}}
+      ],
+      "responsePresets": [
+        {"name": "示例", "payload": {"clearTariffsResult": [{"status": "Accepted"}]}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "AFRRSignal", "dir": "csms2cs", "cat": "双向充电与动态调度",
+      "summary": "CSMS 转发电网的自动调频（aFRR）信号。",
+      "desc": "充电桩根据预先设置的 aFRR 充电配置，按信号值调整功率。",
+      "req": [
+        ["timestamp", "dateTime", "1", "信号时间"],
+        ["signal", "integer", "1", "信号值"]
+      ],
+      "res": [
+        ["status", "GenericStatusEnumType", "1", "处理结果"],
+        ["statusInfo", "StatusInfoType", "0..1", "结果的补充说明（reasonCode / additionalInfo）"]
+      ],
+      "requestPresets": [
+        {"name": "信号 1", "payload": {"timestamp": "{{now}}", "signal": 1}}
+      ],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "GetCertificateChainStatus", "dir": "cs2csms", "cat": "安全与证书",
+      "summary": "充电桩请求 CSMS 查询证书链的吊销状态（OCSP 或 CRL）。",
+      "desc": "2.1 新增，替代 2.0.1 中只支持 OCSP 的 GetCertificateStatus。回复里按请求顺序给出每张证书的状态。",
+      "req": [
+        ["certificateStatusRequests", "CertificateStatusRequestInfoType", "1..4", "要查询的证书"],
+        ["certificateStatusRequests.certificateHashData", "CertificateHashDataType", "1", "证书哈希数据"],
+        ["certificateStatusRequests.source", "CertificateStatusSourceEnumType", "1", "CRL 或 OCSP"],
+        ["certificateStatusRequests.urls", "string[2000]", "1..5", "CRL / OCSP 地址"]
+      ],
+      "res": [
+        ["certificateStatus", "CertificateStatusType", "1..4", "每张证书的状态"],
+        ["certificateStatus.status", "CertificateStatusEnumType", "1", "Good / Revoked / Unknown / Failed"],
+        ["certificateStatus.nextUpdate", "dateTime", "1", "下次更新时间"]
+      ],
+      "requestPresets": [
+        {"name": "示例", "payload": {"certificateStatusRequests": [{"certificateHashData": {"hashAlgorithm": "SHA256", "issuerNameHash": "aa", "issuerKeyHash": "bb", "serialNumber": "01"}, "source": "OCSP", "urls": ["http://ocsp.example.com"]}]}}
+      ],
+      "responsePresets": [
+        {"name": "Good（第 1 张证书）", "payload": {"certificateStatus": [{"certificateHashData": "{{req.certificateStatusRequests.0.certificateHashData}}", "source": "{{req.certificateStatusRequests.0.source}}", "status": "Good", "nextUpdate": "{{now+86400}}"}]}},
+        {"name": "Revoked（第 1 张证书）", "payload": {"certificateStatus": [{"certificateHashData": "{{req.certificateStatusRequests.0.certificateHashData}}", "source": "{{req.certificateStatusRequests.0.source}}", "status": "Revoked", "nextUpdate": "{{now+86400}}"}]}},
+        {"name": "Unknown（第 1 张证书）", "payload": {"certificateStatus": [{"certificateHashData": "{{req.certificateStatusRequests.0.certificateHashData}}", "source": "{{req.certificateStatusRequests.0.source}}", "status": "Unknown", "nextUpdate": "{{now+86400}}"}]}},
+        {"name": "Failed（第 1 张证书）", "payload": {"certificateStatus": [{"certificateHashData": "{{req.certificateStatusRequests.0.certificateHashData}}", "source": "{{req.certificateStatusRequests.0.source}}", "status": "Failed", "nextUpdate": "{{now+86400}}"}]}}
+      ],
+      "notes": ["预设只回复请求中的第 1 张证书；请求包含多张时，请在回复中补全。"]
+    }
+  ],
+  "enums": {
+    "BatterySwapEventEnumType": {"desc": "电池更换事件", "values": [["BatteryIn", "电池放入"], ["BatteryOut", "电池取出"], ["BatteryOutTimeout", "电池未在规定时间内取出"]]},
+    "EnergyTransferModeEnumType": {"desc": "能量传输方式（2.1）", "values": [["AC_single_phase", "交流单相"], ["AC_two_phase", "交流两相"], ["AC_three_phase", "交流三相"], ["DC", "直流"], ["AC_BPT", "交流双向"], ["AC_BPT_DER", "交流双向（DER）"], ["AC_DER", "交流（DER）"], ["DC_BPT", "直流双向"], ["DC_ACDP", "直流（自动连接装置）"], ["DC_ACDP_BPT", "直流双向（自动连接装置）"], ["WPT", "无线充电"]]},
+    "NotifyAllowedEnergyTransferStatusEnumType": {"desc": "NotifyAllowedEnergyTransfer 的结果", "values": [["Accepted", "已接受"], ["Rejected", "已拒绝"]]},
+    "PriorityChargingStatusEnumType": {"desc": "UsePriorityCharging 的结果", "values": [["Accepted", "已接受"], ["Rejected", "已拒绝"], ["NoProfile", "没有可用的优先充电配置"]]},
+    "DERControlEnumType": {"desc": "DER 控制类型", "values": [["EnterService", ""], ["FreqDroop", ""], ["FreqWatt", ""], ["FixedPFAbsorb", ""], ["FixedPFInject", ""], ["FixedVar", ""], ["Gradients", ""], ["HFMustTrip", ""], ["HFMayTrip", ""], ["HVMustTrip", ""], ["HVMomCess", ""], ["HVMayTrip", ""], ["LimitMaxDischarge", ""], ["LFMustTrip", ""], ["LVMustTrip", ""], ["LVMomCess", ""], ["LVMayTrip", ""], ["PowerMonitoringMustTrip", ""], ["VoltVar", ""], ["VoltWatt", ""], ["WattPF", ""], ["WattVar", ""]]},
+    "DERControlStatusEnumType": {"desc": "DER 控制相关请求的结果", "values": [["Accepted", "已接受"], ["Rejected", "已拒绝"], ["NotSupported", "不支持该控制类型"], ["NotFound", "找不到指定的控制"]]},
+    "GridEventFaultEnumType": {"desc": "电网故障类型", "values": [["CurrentImbalance", ""], ["LocalEmergency", ""], ["LowInputPower", ""], ["OverCurrent", ""], ["OverFrequency", ""], ["OverVoltage", ""], ["PhaseRotation", ""], ["RemoteEmergency", ""], ["UnderFrequency", ""], ["UnderVoltage", ""], ["VoltageImbalance", ""]]},
+    "PaymentStatusEnumType": {"desc": "支付结算状态", "values": [["Settled", "已结算"], ["Canceled", "已取消"], ["Rejected", "被拒绝"], ["Failed", "失败"]]},
+    "TariffSetStatusEnumType": {"desc": "SetDefaultTariff 的结果", "values": [["Accepted", "已接受"], ["Rejected", "已拒绝"], ["TooManyElements", "费率元素过多"], ["ConditionNotSupported", "不支持其中的条件"], ["DuplicateTariffId", "费率 ID 重复"]]},
+    "TariffChangeStatusEnumType": {"desc": "ChangeTransactionTariff 的结果", "values": [["Accepted", "已接受"], ["Rejected", "已拒绝"], ["TooManyElements", "费率元素过多"], ["ConditionNotSupported", "不支持其中的条件"], ["TxNotFound", "找不到交易"], ["NoCurrencyChange", "不允许更换货币"]]},
+    "TariffGetStatusEnumType": {"desc": "GetTariffs 的结果", "values": [["Accepted", "已接受"], ["Rejected", "已拒绝"], ["NoTariff", "没有费率"]]},
+    "TariffClearStatusEnumType": {"desc": "ClearTariffs 中每个费率的结果", "values": [["Accepted", "已清除"], ["Rejected", "已拒绝"], ["NoTariff", "没有该费率"]]},
+    "CertificateStatusEnumType": {"desc": "证书吊销状态", "values": [["Good", "正常"], ["Revoked", "已吊销"], ["Unknown", "未知"], ["Failed", "查询失败"]]},
+    "CertificateStatusSourceEnumType": {"desc": "证书状态来源", "values": [["CRL", "证书吊销列表"], ["OCSP", "在线证书状态协议"]]}
+  }
+}

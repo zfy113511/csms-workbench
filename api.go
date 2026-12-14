@@ -82,6 +82,12 @@ func (a *App) routes() http.Handler {
 	}))
 
 	mux.HandleFunc("GET /api/events", a.handleEvents)
+	reqLang := func(r *http.Request) string {
+		if l := r.URL.Query().Get("lang"); validLang(l) {
+			return l
+		}
+		return getLang()
+	}
 	mux.HandleFunc("GET /api/catalog/{name}", func(w http.ResponseWriter, r *http.Request) {
 		b, ok := a.catalogRaw[r.PathValue("name")]
 		if !ok {
@@ -89,11 +95,54 @@ func (a *App) routes() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(b)
+		_, _ = w.Write(translateCatalog(b, reqLang(r)))
 	})
 	mux.HandleFunc("GET /api/guide", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(a.guideRaw)
+		b := a.guideRaw
+		if l := reqLang(r); l != "zh" {
+			if gb, err := catalogFS.ReadFile("catalog/guide." + l + ".json"); err == nil {
+				b = gb
+			}
+		}
+		_, _ = w.Write(b)
+	})
+	mux.HandleFunc("GET /api/scenarios", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(translateSets(a.scenariosRaw, reqLang(r)))
+	})
+	mux.HandleFunc("GET /api/i18n/{lang}", func(w http.ResponseWriter, r *http.Request) {
+		d := dicts[r.PathValue("lang")]
+		if d == nil {
+			d = map[string]string{}
+		}
+		writeJSON(w, d)
+	})
+	mux.HandleFunc("GET /api/lang", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		l := a.cfg.Lang
+		a.mu.Unlock()
+		writeJSON(w, map[string]string{"lang": l})
+	})
+	mux.HandleFunc("POST /api/lang", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Lang string `json:"lang"`
+		}
+		if err := readJSON(r, &body); err != nil {
+			result(w, err)
+			return
+		}
+		if !validLang(body.Lang) {
+			result(w, fmt.Errorf("unknown language %q", body.Lang))
+			return
+		}
+		a.mu.Lock()
+		a.cfg.Lang = body.Lang
+		setLang(body.Lang)
+		err := saveConfig(a.cfgPath, a.cfg)
+		a.hub.broadcast(map[string]any{"t": "config", "config": a.cfg})
+		a.mu.Unlock()
+		result(w, err)
 	})
 	mux.HandleFunc("GET /api/interfaces", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, localIPv4s())
@@ -107,7 +156,7 @@ func (a *App) routes() http.Handler {
 		a.mu.Unlock()
 		b, err := os.ReadFile(p)
 		if err != nil {
-			http.Error(w, "证书还不存在：请先在设置里开启 TLS 并启动服务", 404)
+			http.Error(w, T("证书还不存在：请先在设置里开启 TLS 并启动服务"), 404)
 			return
 		}
 		w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(p)+`"`)
@@ -138,6 +187,8 @@ func (a *App) routes() http.Handler {
 		// policies and presets are managed elsewhere; keep them
 		body.Config.DefaultPolicies = a.cfg.DefaultPolicies
 		body.Config.UserPresets = a.cfg.UserPresets
+		body.Config.PolicySets = a.cfg.PolicySets
+		body.Config.Lang = a.cfg.Lang
 		body.Config.normalize()
 		a.cfg = body.Config
 		err := saveConfig(a.cfgPath, a.cfg)
@@ -221,6 +272,22 @@ func (a *App) routes() http.Handler {
 		}
 		result(w, a.setPolicy(r.PathValue("id"), body))
 	})
+	mux.HandleFunc("POST /api/conn/{id}/policyset", func(w http.ResponseWriter, r *http.Request) {
+		var body ApplySetReq
+		if err := readJSON(r, &body); err != nil {
+			result(w, err)
+			return
+		}
+		result(w, a.applyPolicySet(r.PathValue("id"), body))
+	})
+	mux.HandleFunc("POST /api/policysets", func(w http.ResponseWriter, r *http.Request) {
+		var body SaveSetReq
+		if err := readJSON(r, &body); err != nil {
+			result(w, err)
+			return
+		}
+		result(w, a.savePolicySet(body))
+	})
 	mux.HandleFunc("POST /api/conn/{id}/policy-default", func(w http.ResponseWriter, r *http.Request) {
 		result(w, a.saveDefaultPolicies(r.PathValue("id")))
 	})
@@ -254,7 +321,7 @@ func (a *App) routes() http.Handler {
 		if len(body.Msg) > 2000 {
 			body.Msg = body.Msg[:2000]
 		}
-		log.Printf("界面错误：%s", body.Msg)
+		log.Printf(T("界面错误：%s"), body.Msg)
 		a.mu.Lock()
 		a.sysLog("error", "界面脚本错误：%s", body.Msg)
 		a.mu.Unlock()
@@ -296,7 +363,7 @@ func readJSON(r *http.Request, v any) error {
 		return nil
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		return fmt.Errorf("请求格式错误：%v", err)
+		return tErr("请求格式错误：%v", err)
 	}
 	return nil
 }
@@ -391,7 +458,7 @@ func (a *App) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.txt"`)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	arrow := map[string]string{"in": "充电桩 → CSMS", "out": "CSMS → 充电桩", "sys": "系统"}
+	arrow := map[string]string{"in": T("充电桩 → CSMS"), "out": T("CSMS → 充电桩"), "sys": T("系统")}
 	for _, e := range log {
 		t, _ := time.Parse(time.RFC3339Nano, e.Time)
 		fmt.Fprintf(w, "[%s] %s  %s", t.Format("2006-01-02 15:04:05.000"), arrow[e.Dir], strings.ToUpper(e.Kind))

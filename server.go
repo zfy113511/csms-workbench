@@ -108,7 +108,7 @@ func (a *App) serverView() ServerView {
 			ips = localIPv4s()
 		}
 		for _, ip := range ips {
-			v.URLs = append(v.URLs, fmt.Sprintf("%s://%s:%d%s<充电桩ID>", scheme, ip, a.cfg.Port, path))
+			v.URLs = append(v.URLs, fmt.Sprintf("%s://%s:%d%s", scheme, ip, a.cfg.Port, path)+T("<充电桩ID>"))
 		}
 	}
 	return v
@@ -122,12 +122,12 @@ func (a *App) startListener() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.listener != nil {
-		return fmt.Errorf("服务已在运行")
+		return tErr("服务已在运行")
 	}
 	addr := net.JoinHostPort(a.cfg.ListenIP, fmt.Sprint(a.cfg.Port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		a.listenErr = fmt.Sprintf("无法监听 %s：%v", addr, err)
+		a.listenErr = T("无法监听 %s：%v", addr, err)
 		a.sysLog("error", "%s", a.listenErr)
 		a.pushServer()
 		return errors.New(a.listenErr)
@@ -140,7 +140,7 @@ func (a *App) startListener() error {
 		cert, err := a.loadOrCreateCert()
 		if err != nil {
 			ln.Close()
-			a.listenErr = "TLS 证书错误：" + err.Error()
+			a.listenErr = T("TLS 证书错误：%v", err)
 			a.sysLog("error", "%s", a.listenErr)
 			a.pushServer()
 			return errors.New(a.listenErr)
@@ -274,14 +274,14 @@ func parseBasicAuth(h string) (user, pass string, ok bool) {
 func (a *App) checkAuth(chargerID string, info *HandshakeInfo) bool {
 	if a.cfg.AuthMode != "check" {
 		if info.HasAuth {
-			info.AuthResult = "未检查（认证检查已关闭）"
+			info.AuthResult = T("未检查（认证检查已关闭）")
 		} else {
-			info.AuthResult = "未携带 Basic Auth（认证检查已关闭）"
+			info.AuthResult = T("未携带 Basic Auth（认证检查已关闭）")
 		}
 		return true
 	}
 	if !info.HasAuth {
-		info.AuthResult = "失败：未携带 Authorization 头"
+		info.AuthResult = T("失败：未携带 Authorization 头")
 		return false
 	}
 	want, found := "", false
@@ -300,18 +300,18 @@ func (a *App) checkAuth(chargerID string, info *HandshakeInfo) bool {
 		}
 	}
 	if !found {
-		info.AuthResult = "失败：没有为该充电桩 ID 配置密码"
+		info.AuthResult = T("失败：没有为该充电桩 ID 配置密码")
 		return false
 	}
 	if a.cfg.AuthCheckUser && info.AuthUser != chargerID {
-		info.AuthResult = fmt.Sprintf("失败：用户名 %q 与充电桩 ID 不一致", info.AuthUser)
+		info.AuthResult = T("失败：用户名 %q 与充电桩 ID 不一致", info.AuthUser)
 		return false
 	}
 	if info.AuthPass != want {
-		info.AuthResult = "失败：密码不正确"
+		info.AuthResult = T("失败：密码不正确")
 		return false
 	}
-	info.AuthResult = "通过"
+	info.AuthResult = T("通过")
 	return true
 }
 
@@ -377,7 +377,7 @@ func (a *App) handleOCPP(w http.ResponseWriter, r *http.Request) {
 		info.TLS = true
 		if len(r.TLS.PeerCertificates) > 0 {
 			cc := r.TLS.PeerCertificates[0]
-			info.ClientCert = fmt.Sprintf("Subject: %s | Issuer: %s | 有效期至 %s", cc.Subject, cc.Issuer, cc.NotAfter.Format("2006-01-02"))
+			info.ClientCert = T("Subject: %s | Issuer: %s | 有效期至 %s", cc.Subject, cc.Issuer, cc.NotAfter.Format("2006-01-02"))
 		}
 	}
 
@@ -388,7 +388,7 @@ func (a *App) handleOCPP(w http.ResponseWriter, r *http.Request) {
 	var dec HandshakeDecision
 	switch mode {
 	case "reject":
-		dec = HandshakeDecision{Accept: false, Status: a.cfg.RejectStatus, Reason: "拒绝所有连接（设置）"}
+		dec = HandshakeDecision{Accept: false, Status: a.cfg.RejectStatus, Reason: T("拒绝所有连接（设置）")}
 		a.mu.Unlock()
 	case "manual":
 		a.nextHS++
@@ -403,9 +403,9 @@ func (a *App) handleOCPP(w http.ResponseWriter, r *http.Request) {
 		select {
 		case dec = <-h.decision:
 		case <-time.After(timeout):
-			dec = HandshakeDecision{Accept: false, Status: 503, Reason: "等待手动确认超时"}
+			dec = HandshakeDecision{Accept: false, Status: 503, Reason: T("等待手动确认超时")}
 		case <-r.Context().Done():
-			dec = HandshakeDecision{Accept: false, Status: 499, Reason: "充电桩在等待期间放弃了连接"}
+			dec = HandshakeDecision{Accept: false, Status: 499, Reason: T("充电桩在等待期间放弃了连接")}
 		}
 		a.mu.Lock()
 		delete(a.handshakes, h.ID)
@@ -464,9 +464,14 @@ func (a *App) handleOCPP(w http.ResponseWriter, r *http.Request) {
 		ID: fmt.Sprintf("c%d", a.nextConn), ChargerID: chargerID, Catalog: catalogFor(sub, info.Offered),
 		State: "open", ConnectedAt: time.Now(), AutoPong: true, Policies: map[string]Policy{}, HS: info,
 		Connectors: map[string]string{}, Txs: map[string]*TxInfo{}, pendingIn: map[string]*PendingIn{}, ws: ws,
+		counts: map[string]int{},
 	}
-	for k, v := range a.cfg.DefaultPolicies[c.Catalog] {
-		c.Policies[k] = v
+	// a 2.1 connection without its own defaults uses the 2.0.1 ones
+	for _, cat := range catalogFamily(c.Catalog) {
+		if d := a.cfg.DefaultPolicies[cat]; len(d) > 0 {
+			c.Policies = clonePolicies(d)
+			break
+		}
 	}
 	_ = os.MkdirAll(filepath.Join(a.dataDir, "logs"), 0o755)
 	fn := filepath.Join(a.dataDir, "logs", fmt.Sprintf("%s_%s_%s.jsonl", time.Now().Format("20060102_150405"), safeName(chargerID), c.ID))
@@ -477,9 +482,9 @@ func (a *App) handleOCPP(w http.ResponseWriter, r *http.Request) {
 	a.order = append(a.order, c.ID)
 	subTxt := sub
 	if subTxt == "" {
-		subTxt = "（未返回子协议）"
+		subTxt = T("（未返回子协议）")
 	}
-	a.addLog(c, LogEntry{Dir: "sys", Kind: "open", Note: fmt.Sprintf("WebSocket 连接已建立。来源 %s，路径 %s，充电桩请求的子协议 %v，CSMS 返回 %s，认证：%s",
+	a.addLog(c, LogEntry{Dir: "sys", Kind: "open", Note: T("WebSocket 连接已建立。来源 %s，路径 %s，充电桩请求的子协议 %v，CSMS 返回 %s，认证：%s",
 		remote, info.Path, info.Offered, subTxt, info.AuthResult)})
 	a.sysLog("info", "充电桩 %s 已连接（%s，%s）", chargerID, remote, subTxt)
 	a.pushConn(c)
@@ -520,7 +525,7 @@ func (a *App) readLoop(c *Conn) {
 		}
 		if mt == websocket.BinaryMessage {
 			a.mu.Lock()
-			a.addLog(c, LogEntry{Dir: "in", Kind: "bad", Raw: fmt.Sprintf("% x", data), Note: "收到二进制帧（OCPP-J 只使用文本帧）"})
+			a.addLog(c, LogEntry{Dir: "in", Kind: "bad", Raw: fmt.Sprintf("% x", data), Note: T("收到二进制帧（OCPP-J 只使用文本帧）")})
 			a.mu.Unlock()
 			continue
 		}
@@ -534,19 +539,19 @@ func (a *App) onClosed(c *Conn, err error) {
 	if c.closeTimer != nil {
 		c.closeTimer.Stop()
 	}
-	info := "连接已断开"
+	info := T("连接已断开")
 	var ce *websocket.CloseError
 	if errors.As(err, &ce) {
-		info = fmt.Sprintf("连接已关闭：code=%d reason=%q", ce.Code, ce.Text)
+		info = T("连接已关闭：code=%d reason=%q", ce.Code, ce.Text)
 		if c.State == "closing" {
-			info += "（CSMS 主动关闭，充电桩已确认）"
+			info += T("（CSMS 主动关闭，充电桩已确认）")
 		} else {
-			info += "（充电桩主动关闭）"
+			info += T("（充电桩主动关闭）")
 		}
 	} else if c.abrupt {
-		info = "CSMS 直接断开了 TCP 连接（未发送 Close 帧）"
+		info = T("CSMS 直接断开了 TCP 连接（未发送 Close 帧）")
 	} else if err != nil {
-		info = "连接中断（没有收到 Close 帧）：" + err.Error()
+		info = T("连接中断（没有收到 Close 帧）：%v", err)
 	}
 	c.State = "closed"
 	c.ClosedAt = time.Now()
@@ -572,7 +577,7 @@ func (a *App) decideHandshake(id string, d HandshakeDecision) error {
 	defer a.mu.Unlock()
 	h := a.handshakes[id]
 	if h == nil {
-		return fmt.Errorf("该连接请求已不存在（可能已超时）")
+		return tErr("该连接请求已不存在（可能已超时）")
 	}
 	select {
 	case h.decision <- d:

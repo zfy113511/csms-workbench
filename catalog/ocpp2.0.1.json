@@ -29,7 +29,13 @@
         {"name": "Accepted（心跳 300 秒）", "payload": {"currentTime": "{{now}}", "interval": 300, "status": "Accepted"}},
         {"name": "Accepted（心跳 60 秒）", "payload": {"currentTime": "{{now}}", "interval": 60, "status": "Accepted"}},
         {"name": "Pending（30 秒后重试）", "payload": {"currentTime": "{{now}}", "interval": 30, "status": "Pending"}},
-        {"name": "Rejected（60 秒后重试）", "payload": {"currentTime": "{{now}}", "interval": 60, "status": "Rejected"}}
+        {"name": "Rejected（60 秒后重试）", "payload": {"currentTime": "{{now}}", "interval": 60, "status": "Rejected"}},
+        {"name": "Accepted（心跳 10 秒，快速测试）", "payload": {"currentTime": "{{now}}", "interval": 10, "status": "Accepted"}},
+        {"name": "Pending（5 秒后重试）", "payload": {"currentTime": "{{now}}", "interval": 5, "status": "Pending"}},
+        {"name": "Rejected + 原因说明", "payload": {"currentTime": "{{now}}", "interval": 60, "status": "Rejected", "statusInfo": {"reasonCode": "Unknown", "additionalInfo": "Rejected by test CSMS"}}},
+        {"name": "异常：空对象 {}（缺少必填字段）", "payload": {}},
+        {"name": "异常：未知的 status 值", "payload": {"currentTime": "{{now}}", "interval": 300, "status": "InvalidStatus"}},
+        {"name": "异常：interval 为字符串", "payload": {"currentTime": "{{now}}", "interval": "300", "status": "Accepted"}}
       ],
       "notes": [
         "Pending 期间：CSMS 可以发送 GetVariables / SetVariables / GetBaseReport / TriggerMessage 等进行配置；充电桩不应发起交易相关消息。",
@@ -46,7 +52,11 @@
       "requestPresets": [{"name": "示例", "payload": {}}],
       "responsePresets": [
         {"name": "当前时间", "payload": {"currentTime": "{{now}}"}},
-        {"name": "时间偏移 +1 小时（测试校时）", "payload": {"currentTime": "{{now+3600}}"}}
+        {"name": "时间偏移 +1 小时（测试校时）", "payload": {"currentTime": "{{now+3600}}"}},
+        {"name": "时间偏移 -1 小时", "payload": {"currentTime": "{{now-3600}}"}},
+        {"name": "固定的过去时间 2020-01-01（测试时钟回拨）", "payload": {"currentTime": "2020-01-01T00:00:00.000Z"}},
+        {"name": "异常：时间格式错误", "payload": {"currentTime": "not-a-time"}},
+        {"name": "异常：空对象 {}", "payload": {}}
       ],
       "notes": ["心跳间隔也可以通过 SetVariables 修改 OCPPCommCtrlr.HeartbeatInterval。"]
     },
@@ -62,7 +72,10 @@
       ],
       "res": [],
       "requestPresets": [{"name": "示例", "payload": {"timestamp": "{{now}}", "connectorStatus": "Available", "evseId": 1, "connectorId": 1}}],
-      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "responsePresets": [
+        {"name": "空回复（标准）", "payload": {}},
+        {"name": "异常：返回多余字段", "payload": {"unexpected": "field"}}
+      ],
       "notes": []
     },
     {
@@ -101,7 +114,20 @@
         {"name": "NotAllowedTypeEVSE", "payload": {"idTokenInfo": {"status": "NotAllowedTypeEVSE"}}},
         {"name": "Accepted + 缓存 1 天", "payload": {"idTokenInfo": {"status": "Accepted", "cacheExpiryDateTime": "{{now+86400}}"}}},
         {"name": "Accepted + 显示信息", "payload": {"idTokenInfo": {"status": "Accepted", "personalMessage": {"format": "UTF8", "language": "zh", "content": "欢迎使用"}}}},
-        {"name": "Accepted + 只允许 EVSE 1", "payload": {"idTokenInfo": {"status": "Accepted", "evseId": [1]}}}
+        {"name": "Accepted + 只允许 EVSE 1", "payload": {"idTokenInfo": {"status": "Accepted", "evseId": [1]}}},
+        {"name": "Accepted + 卡组 GROUP01", "payload": {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": "GROUP01", "type": "Central"}}}},
+        {"name": "Accepted + 充电优先级 9", "payload": {"idTokenInfo": {"status": "Accepted", "chargingPriority": 9}}},
+        {"name": "Accepted + 显示语言 en", "payload": {"idTokenInfo": {"status": "Accepted", "language1": "en"}}},
+        {"name": "Accepted + 缓存已过期（过去的时间）", "payload": {"idTokenInfo": {"status": "Accepted", "cacheExpiryDateTime": "{{now-3600}}"}}},
+        {"name": "Invalid + 证书已吊销", "payload": {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "CertificateRevoked"}},
+        {"name": "Invalid + 证书已过期", "payload": {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "CertificateExpired"}},
+        {"name": "Invalid + 证书签名错误", "payload": {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "SignatureError"}},
+        {"name": "Invalid + 证书链错误", "payload": {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "CertChainError"}},
+        {"name": "Invalid + 合约已取消", "payload": {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "ContractCancelled"}},
+        {"name": "Invalid + 无可用证书", "payload": {"idTokenInfo": {"status": "Invalid"}, "certificateStatus": "NoCertificateAvailable"}},
+        {"name": "Accepted + 证书 Accepted", "payload": {"idTokenInfo": {"status": "Accepted"}, "certificateStatus": "Accepted"}},
+        {"name": "异常：空对象 {}（缺少 idTokenInfo）", "payload": {}},
+        {"name": "异常：未知的 status 值", "payload": {"idTokenInfo": {"status": "InvalidStatus"}}}
       ],
       "notes": [
         "充电桩会缓存授权结果。之前回复过 Blocked 的卡，再次刷卡时充电桩可能直接用缓存判断，不再发 Authorize（取决于 AuthCacheCtrlr.Enabled 和 AuthCtrlr.LocalPreAuthorize）。用 ClearCache 可以清空缓存。",
@@ -153,7 +179,13 @@
         {"name": "NotAtThisTime", "payload": {"idTokenInfo": {"status": "NotAtThisTime"}}},
         {"name": "Accepted + 总费用", "payload": {"totalCost": 12.34, "idTokenInfo": {"status": "Accepted"}}},
         {"name": "总费用（无 idTokenInfo）", "payload": {"totalCost": 12.34}},
-        {"name": "Accepted + 显示信息", "payload": {"idTokenInfo": {"status": "Accepted"}, "updatedPersonalMessage": {"format": "UTF8", "language": "zh", "content": "正在充电"}}}
+        {"name": "Accepted + 显示信息", "payload": {"idTokenInfo": {"status": "Accepted"}, "updatedPersonalMessage": {"format": "UTF8", "language": "zh", "content": "正在充电"}}},
+        {"name": "NotAtThisLocation", "payload": {"idTokenInfo": {"status": "NotAtThisLocation"}}},
+        {"name": "NotAllowedTypeEVSE", "payload": {"idTokenInfo": {"status": "NotAllowedTypeEVSE"}}},
+        {"name": "Accepted + 充电优先级 9", "payload": {"idTokenInfo": {"status": "Accepted"}, "chargingPriority": 9}},
+        {"name": "Accepted + 卡组 GROUP01", "payload": {"idTokenInfo": {"status": "Accepted", "groupIdToken": {"idToken": "GROUP01", "type": "Central"}}}},
+        {"name": "Accepted + 只允许 EVSE 1", "payload": {"idTokenInfo": {"status": "Accepted", "evseId": [1]}}},
+        {"name": "异常：未知的 status 值", "payload": {"idTokenInfo": {"status": "InvalidStatus"}}}
       ],
       "notes": [
         "回复 Blocked / Invalid 等非 Accepted 状态后：若 TxCtrlr.StopTxOnInvalidId = true，充电桩应停止供电并发送 eventType=Ended、triggerReason=Deauthorized、stoppedReason=DeAuthorized；若为 false，充电桩可以继续充电，但最多输出 TxCtrlr.MaxEnergyOnInvalidId（Wh）。",
@@ -173,7 +205,10 @@
       ],
       "res": [],
       "requestPresets": [{"name": "示例", "payload": {"evseId": 1, "meterValue": [{"timestamp": "{{now}}", "sampledValue": [{"value": 1234.5, "measurand": "Energy.Active.Import.Register", "unitOfMeasure": {"unit": "Wh"}}]}]}}],
-      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "responsePresets": [
+        {"name": "空回复（标准）", "payload": {}},
+        {"name": "异常：返回多余字段", "payload": {"unexpected": "field"}}
+      ],
       "notes": []
     },
     {
@@ -251,7 +286,12 @@
         {"name": "TransactionEvent（EVSE 1）", "payload": {"requestedMessage": "TransactionEvent", "evse": {"id": 1}}},
         {"name": "FirmwareStatusNotification", "payload": {"requestedMessage": "FirmwareStatusNotification"}},
         {"name": "LogStatusNotification", "payload": {"requestedMessage": "LogStatusNotification"}},
-        {"name": "SignChargingStationCertificate", "payload": {"requestedMessage": "SignChargingStationCertificate"}}
+        {"name": "SignChargingStationCertificate", "payload": {"requestedMessage": "SignChargingStationCertificate"}},
+        {"name": "StatusNotification（全部）", "payload": {"requestedMessage": "StatusNotification"}},
+        {"name": "MeterValues（全部）", "payload": {"requestedMessage": "MeterValues"}},
+        {"name": "SignV2GCertificate", "payload": {"requestedMessage": "SignV2GCertificate"}},
+        {"name": "SignCombinedCertificate", "payload": {"requestedMessage": "SignCombinedCertificate"}},
+        {"name": "PublishFirmwareStatusNotification", "payload": {"requestedMessage": "PublishFirmwareStatusNotification"}}
       ],
       "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
       "notes": []
@@ -430,7 +470,10 @@
         {"name": "UnknownVendorId（标准默认）", "payload": {"status": "UnknownVendorId"}},
         {"name": "Accepted", "payload": {"status": "Accepted"}},
         {"name": "Rejected", "payload": {"status": "Rejected"}},
-        {"name": "UnknownMessageId", "payload": {"status": "UnknownMessageId"}}
+        {"name": "UnknownMessageId", "payload": {"status": "UnknownMessageId"}},
+        {"name": "Accepted + 文本 data", "payload": {"status": "Accepted", "data": "OK"}},
+        {"name": "Accepted + JSON data", "payload": {"status": "Accepted", "data": {"result": "ok", "time": "{{now}}"}}},
+        {"name": "Rejected + 原因说明", "payload": {"status": "Rejected", "statusInfo": {"reasonCode": "Unknown", "additionalInfo": "Rejected by test CSMS"}}}
       ],
       "notes": []
     },
@@ -534,7 +577,10 @@
       "req": [["timeBase", "dateTime", "1", ""], ["chargingSchedule", "ChargingScheduleType", "1", ""], ["evseId", "integer", "1", ""]],
       "res": [["status", "GenericStatusEnumType", "1", "Accepted / Rejected"]],
       "requestPresets": [],
-      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}},
+        {"name": "Rejected", "payload": {"status": "Rejected"}}
+      ],
       "notes": []
     },
     {
@@ -604,7 +650,10 @@
       "req": [["csr", "string[5500]", "1", "PEM 格式 CSR"], ["certificateType", "CertificateSigningUseEnumType", "0..1", "ChargingStationCertificate / V2GCertificate"]],
       "res": [["status", "GenericStatusEnumType", "1", "Accepted / Rejected"]],
       "requestPresets": [],
-      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}, {"name": "Rejected", "payload": {"status": "Rejected"}}],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"status": "Accepted"}}, {"name": "Rejected", "payload": {"status": "Rejected"}},
+        {"name": "Rejected + 原因说明", "payload": {"status": "Rejected", "statusInfo": {"reasonCode": "Unknown", "additionalInfo": "Rejected by test CSMS"}}}
+      ],
       "notes": []
     },
     {
@@ -654,7 +703,10 @@
       "req": [["iso15118SchemaVersion", "string[50]", "1", ""], ["action", "CertificateActionEnumType", "1", "Install / Update"], ["exiRequest", "string[5600]", "1", ""]],
       "res": [["status", "Iso15118EVCertificateStatusEnumType", "1", "Accepted / Failed"], ["exiResponse", "string[5600]", "1", ""]],
       "requestPresets": [],
-      "responsePresets": [{"name": "Failed", "payload": {"status": "Failed", "exiResponse": ""}}],
+      "responsePresets": [
+        {"name": "Failed", "payload": {"status": "Failed", "exiResponse": ""}},
+        {"name": "Accepted（示例 EXI，内容为占位）", "payload": {"status": "Accepted", "exiResponse": "VEVTVC1FWEktUkVTUE9OU0U="}}
+      ],
       "notes": []
     },
     {
@@ -664,7 +716,10 @@
       "req": [["ocspRequestData", "OCSPRequestDataType", "1", ""]],
       "res": [["status", "GetCertificateStatusEnumType", "1", "Accepted / Failed"], ["ocspResult", "string[5500]", "0..1", ""]],
       "requestPresets": [],
-      "responsePresets": [{"name": "Failed", "payload": {"status": "Failed"}}],
+      "responsePresets": [
+        {"name": "Failed", "payload": {"status": "Failed"}},
+        {"name": "Accepted（示例 OCSP，内容为占位）", "payload": {"status": "Accepted", "ocspResult": "VEVTVC1PQ1NQLVJFU1VMVA=="}}
+      ],
       "notes": []
     },
     {

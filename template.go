@@ -18,7 +18,8 @@ import (
 //   {{expr}}    (anywhere else)        -> replaced by the value's text form
 //
 // Supported expressions: now, now+N, now-N (seconds), uuid, seq, rand,
-// chargerId, lastTx, lastIdToken, req.<path> (fields of the request being answered).
+// chargerId, lastTx, lastIdToken, msgId (ID of the request being answered),
+// req.<path> (fields of the request being answered).
 
 var (
 	phQuoted = regexp.MustCompile(`"\{\{\s*([^{}"]+?)\s*\}\}"`)
@@ -27,6 +28,7 @@ var (
 
 type tmplCtx struct {
 	ChargerID   string
+	MsgID       string
 	Req         any
 	LastTx      any
 	LastIdToken string
@@ -52,7 +54,7 @@ func (c *tmplCtx) eval(expr string) (any, error) {
 	case strings.HasPrefix(expr, "now+") || strings.HasPrefix(expr, "now-"):
 		n, err := strconv.Atoi(strings.TrimSpace(expr[4:]))
 		if err != nil {
-			return nil, fmt.Errorf("无法解析时间偏移 %q", expr)
+			return nil, tErr("无法解析时间偏移 %q", expr)
 		}
 		if expr[3] == '-' {
 			n = -n
@@ -67,27 +69,32 @@ func (c *tmplCtx) eval(expr string) (any, error) {
 		return n.Int64() + 100000, nil
 	case expr == "chargerId":
 		return c.ChargerID, nil
+	case expr == "msgId":
+		if c.MsgID == "" {
+			return nil, tErr("{{msgId}}：这里没有正在回复的请求")
+		}
+		return c.MsgID, nil
 	case expr == "lastTx":
 		if c.LastTx == nil {
-			return nil, fmt.Errorf("{{lastTx}}：本连接还没有出现过交易 ID")
+			return nil, tErr("{{lastTx}}：本连接还没有出现过交易 ID")
 		}
 		return c.LastTx, nil
 	case expr == "lastIdToken":
 		if c.LastIdToken == "" {
-			return nil, fmt.Errorf("{{lastIdToken}}：本连接还没有出现过 idToken/idTag")
+			return nil, tErr("{{lastIdToken}}：本连接还没有出现过 idToken/idTag")
 		}
 		return c.LastIdToken, nil
 	case strings.HasPrefix(expr, "req."):
 		if c.Req == nil {
-			return nil, fmt.Errorf("{{%s}}：没有可引用的请求消息", expr)
+			return nil, tErr("{{%s}}：没有可引用的请求消息", expr)
 		}
 		v, ok := walkPath(c.Req, strings.Split(expr[4:], "."))
 		if !ok {
-			return nil, fmt.Errorf("{{%s}}：请求中没有这个字段", expr)
+			return nil, tErr("{{%s}}：请求中没有这个字段", expr)
 		}
 		return v, nil
 	}
-	return nil, fmt.Errorf("未知占位符 {{%s}}", expr)
+	return nil, tErr("未知占位符 {{%s}}", expr)
 }
 
 func walkPath(v any, parts []string) (any, bool) {
@@ -164,7 +171,7 @@ func decodeAny(b []byte) (any, error) {
 func compactJSON(s string) (json.RawMessage, error) {
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, []byte(s)); err != nil {
-		return nil, fmt.Errorf("JSON 格式错误：%v", err)
+		return nil, tErr("JSON 格式错误：%v", err)
 	}
 	return json.RawMessage(buf.Bytes()), nil
 }
