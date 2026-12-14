@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSMS Workbench</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232563eb'/><path d='M18 4 8 18h7l-2 10 11-15h-7z' fill='white'/></svg>">
+</head>
+<body>
+<header>
+  <div class="brand">⚡ CSMS Workbench <small id="app-version"></small></div>
+  <nav>
+    <button data-page="work" class="active">工作台</button>
+    <button data-page="manual">手册</button>
+    <button data-page="settings">设置</button>
+  </nav>
+  <div class="server-status">
+    <span class="dot" id="srv-dot"></span>
+    <span id="srv-text">…</span>
+    <span class="urls" id="srv-urls" title="点击复制"></span>
+    <button class="btn small" id="srv-toggle">…</button>
+  </div>
+</header>
+<div class="ui-offline" id="ui-offline">与 CSMS Workbench 程序的连接已断开（程序是否已关闭？），正在重连…</div>
+<main>
+  <!-- workbench -->
+  <section class="page active" id="page-work">
+    <aside id="sidebar">
+      <div id="hs-wrap" style="display:none">
+        <div class="sec-title">等待确认的连接请求</div>
+        <div id="hs-list"></div>
+      </div>
+      <div class="sec-title">连接 <span class="grow"></span><button class="btn small" id="btn-clear-closed" title="移除所有已关闭的连接">清理已关闭</button></div>
+      <div id="conn-list"></div>
+      <div id="sys-box">
+        <div class="sec-title">系统事件</div>
+        <div id="sys-list"></div>
+      </div>
+    </aside>
+    <div id="workarea">
+      <div id="welcome"></div>
+      <div id="conn-view" style="display:none; flex:1; min-height:0; flex-direction:column">
+        <div class="conn-head" id="conn-head"></div>
+        <div class="pending-banner" id="pending-banner"></div>
+        <div class="tabs" id="conn-tabs">
+          <button data-tab="log" class="active">消息日志</button>
+          <button data-tab="pending">待回复<span class="count" id="pending-count" style="display:none"></span></button>
+          <button data-tab="send">发送指令</button>
+          <button data-tab="policy">回复策略</button>
+          <button data-tab="control">连接控制</button>
+          <button data-tab="hs">握手信息</button>
+        </div>
+        <div class="tab-body active" id="tab-log">
+          <div class="log-tools">
+            <input type="text" id="log-filter" placeholder="筛选（Action、消息 ID、内容）" style="width:260px">
+            <label class="check"><input type="checkbox" id="log-hide-hb"> 隐藏 Heartbeat</label>
+            <label class="check"><input type="checkbox" id="log-hide-ping" checked> 隐藏 Ping/Pong</label>
+            <label class="check"><input type="checkbox" id="log-autoscroll" checked> 自动滚动</label>
+            <span class="grow"></span>
+            <span class="hint">↓ 充电桩→CSMS　↑ CSMS→充电桩</span>
+          </div>
+          <div id="log-list"></div>
+        </div>
+        <div class="tab-body" id="tab-pending"></div>
+        <div class="tab-body" id="tab-send"></div>
+        <div class="tab-body" id="tab-policy"></div>
+        <div class="tab-body" id="tab-control"></div>
+        <div class="tab-body" id="tab-hs"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- handbook -->
+  <section class="page" id="page-manual">
+    <div id="man-nav"></div>
+    <div id="man-body"></div>
+  </section>
+
+  <!-- settings -->
+  <section class="page" id="page-settings">
+    <div class="settings" id="settings"></div>
+  </section>
+</main>
+<div id="toasts"></div>
+<script>
+window.addEventListener('error', function (e) {
+  try { fetch('/api/clientlog', { method: 'POST', body: JSON.stringify({ msg: (e.message || 'error') + ' @' + (e.filename || '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0) }) }); } catch (_) {}
+});
+window.addEventListener('unhandledrejection', function (e) {
+  try { fetch('/api/clientlog', { method: 'POST', body: JSON.stringify({ msg: 'unhandled: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason) }) }); } catch (_) {}
+});
+</script>
+<script src="app.js"></script>
+</body>
+</html>

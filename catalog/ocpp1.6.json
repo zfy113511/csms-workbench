@@ -1,0 +1,526 @@
+{
+  "key": "ocpp1.6",
+  "title": "OCPP 1.6J（含安全扩展）",
+  "categories": ["启动与心跳", "授权", "交易", "远程控制", "可用性与状态", "配置", "本地授权列表与缓存", "智能充电", "固件与诊断", "安全扩展", "预约", "其他"],
+  "messages": [
+    {
+      "action": "BootNotification", "dir": "cs2csms", "cat": "启动与心跳",
+      "summary": "充电桩开机（或重连后）向 CSMS 注册。",
+      "desc": "<b>Accepted</b> = 注册成功，<code>interval</code> 是心跳间隔；<b>Pending</b> = 暂缓，充电桩在 interval 秒后重发；<b>Rejected</b> = 拒绝，充电桩在 interval 秒后重试。",
+      "req": [
+        ["chargePointVendor", "CiString20", "1", "厂商"],
+        ["chargePointModel", "CiString20", "1", "型号"],
+        ["chargePointSerialNumber", "CiString25", "0..1", "序列号"],
+        ["chargeBoxSerialNumber", "CiString25", "0..1", "（已弃用）"],
+        ["firmwareVersion", "CiString50", "0..1", "固件版本"],
+        ["iccid", "CiString20", "0..1", "SIM 卡 ICCID"],
+        ["imsi", "CiString20", "0..1", "IMSI"],
+        ["meterType", "CiString25", "0..1", "电表型号"],
+        ["meterSerialNumber", "CiString25", "0..1", "电表序列号"]
+      ],
+      "res": [
+        ["status", "RegistrationStatus", "1", "Accepted / Pending / Rejected"],
+        ["currentTime", "dateTime", "1", "CSMS 当前时间（UTC）"],
+        ["interval", "integer", "1", "Accepted 时为心跳间隔（秒），否则为重试等待时间（秒）"]
+      ],
+      "requestPresets": [{"name": "示例", "payload": {"chargePointVendor": "Vendor", "chargePointModel": "Model-X"}}],
+      "responsePresets": [
+        {"name": "Accepted（心跳 300 秒）", "payload": {"status": "Accepted", "currentTime": "{{now}}", "interval": 300}},
+        {"name": "Accepted（心跳 60 秒）", "payload": {"status": "Accepted", "currentTime": "{{now}}", "interval": 60}},
+        {"name": "Pending（30 秒后重试）", "payload": {"status": "Pending", "currentTime": "{{now}}", "interval": 30}},
+        {"name": "Rejected（60 秒后重试）", "payload": {"status": "Rejected", "currentTime": "{{now}}", "interval": 60}}
+      ],
+      "notes": ["Pending/Rejected 期间，充电桩除 BootNotification 外不应发起其他请求（1.6 规定 Pending 期间可以响应 CSMS 的请求）。"]
+    },
+    {
+      "action": "Heartbeat", "dir": "cs2csms", "cat": "启动与心跳",
+      "summary": "心跳，确认连接存活并同步时间。",
+      "desc": "间隔由 BootNotification 回复的 interval 或配置项 HeartbeatInterval 决定。",
+      "req": [],
+      "res": [["currentTime", "dateTime", "1", "CSMS 当前时间（UTC）"]],
+      "requestPresets": [{"name": "示例", "payload": {}}],
+      "responsePresets": [{"name": "当前时间", "payload": {"currentTime": "{{now}}"}}, {"name": "时间偏移 +1 小时", "payload": {"currentTime": "{{now+3600}}"}}],
+      "notes": []
+    },
+    {
+      "action": "StatusNotification", "dir": "cs2csms", "cat": "可用性与状态",
+      "summary": "上报枪口（或整桩，connectorId=0）的状态和错误码。",
+      "desc": "1.6 的状态较细：Available → Preparing（插枪/已授权）→ Charging → SuspendedEV/SuspendedEVSE → Finishing → Available。",
+      "req": [
+        ["connectorId", "integer", "1", "枪口编号，0 表示整桩"],
+        ["errorCode", "ChargePointErrorCode", "1", "错误码，正常为 NoError"],
+        ["status", "ChargePointStatus", "1", "状态"],
+        ["info", "CiString50", "0..1", "附加信息"],
+        ["timestamp", "dateTime", "0..1", "状态发生时间"],
+        ["vendorId", "CiString255", "0..1", "厂商标识"],
+        ["vendorErrorCode", "CiString50", "0..1", "厂商错误码"]
+      ],
+      "res": [],
+      "requestPresets": [{"name": "示例", "payload": {"connectorId": 1, "errorCode": "NoError", "status": "Available"}}],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    },
+    {
+      "action": "Authorize", "dir": "cs2csms", "cat": "授权",
+      "summary": "充电桩询问某个卡号（idTag）是否允许充电。",
+      "desc": "回复 <code>idTagInfo.status</code>：只有 Accepted 表示允许。结果会写入授权缓存（AuthorizationCacheEnabled）。",
+      "req": [["idTag", "IdToken (CiString20)", "1", "卡号"]],
+      "res": [
+        ["idTagInfo", "IdTagInfo", "1", "授权结果"],
+        ["idTagInfo.status", "AuthorizationStatus", "1", "Accepted / Blocked / Expired / Invalid / ConcurrentTx"],
+        ["idTagInfo.expiryDate", "dateTime", "0..1", "该结果在缓存中的过期时间"],
+        ["idTagInfo.parentIdTag", "IdToken", "0..1", "父卡号（同组）"]
+      ],
+      "requestPresets": [{"name": "示例", "payload": {"idTag": "TEST001"}}],
+      "responsePresets": [
+        {"name": "Accepted", "payload": {"idTagInfo": {"status": "Accepted"}}},
+        {"name": "Blocked", "payload": {"idTagInfo": {"status": "Blocked"}}},
+        {"name": "Expired", "payload": {"idTagInfo": {"status": "Expired"}}},
+        {"name": "Invalid", "payload": {"idTagInfo": {"status": "Invalid"}}},
+        {"name": "ConcurrentTx", "payload": {"idTagInfo": {"status": "ConcurrentTx"}}},
+        {"name": "Accepted + 缓存 1 天", "payload": {"idTagInfo": {"status": "Accepted", "expiryDate": "{{now+86400}}"}}},
+        {"name": "Accepted + 父卡号", "payload": {"idTagInfo": {"status": "Accepted", "parentIdTag": "GROUP01"}}}
+      ],
+      "notes": ["被回复过 Blocked 的卡，充电桩可能会从缓存直接拒绝而不再询问（取决于 LocalPreAuthorize、AuthorizationCacheEnabled）。用 ClearCache 清空缓存。"]
+    },
+    {
+      "action": "StartTransaction", "dir": "cs2csms", "cat": "交易",
+      "summary": "交易开始。CSMS 在回复中分配 transactionId。",
+      "desc": "与 2.0.1 不同，1.6 的 <b>transactionId 由 CSMS 分配</b>（整数）。回复中的 <code>idTagInfo.status</code> 如果不是 Accepted，充电桩的处理由配置项 <code>StopTransactionOnInvalidId</code> 决定：true → 停止交易（StopTransaction reason=DeAuthorized）；false → 可以继续，但只输出到 <code>MaxEnergyOnInvalidId</code>（如支持）。",
+      "req": [
+        ["connectorId", "integer", "1", "枪口编号（>0）"],
+        ["idTag", "IdToken", "1", "卡号"],
+        ["meterStart", "integer", "1", "开始时电表读数（Wh）"],
+        ["reservationId", "integer", "0..1", "使用的预约 ID"],
+        ["timestamp", "dateTime", "1", "开始时间"]
+      ],
+      "res": [
+        ["idTagInfo", "IdTagInfo", "1", "授权结果"],
+        ["transactionId", "integer", "1", "CSMS 分配的交易 ID"]
+      ],
+      "requestPresets": [{"name": "示例", "payload": {"connectorId": 1, "idTag": "TEST001", "meterStart": 0, "timestamp": "{{now}}"}}],
+      "responsePresets": [
+        {"name": "Accepted（自动编号）", "payload": {"transactionId": "{{seq}}", "idTagInfo": {"status": "Accepted"}}},
+        {"name": "Blocked", "payload": {"transactionId": "{{seq}}", "idTagInfo": {"status": "Blocked"}}},
+        {"name": "Invalid", "payload": {"transactionId": "{{seq}}", "idTagInfo": {"status": "Invalid"}}},
+        {"name": "Expired", "payload": {"transactionId": "{{seq}}", "idTagInfo": {"status": "Expired"}}},
+        {"name": "ConcurrentTx", "payload": {"transactionId": "{{seq}}", "idTagInfo": {"status": "ConcurrentTx"}}},
+        {"name": "Accepted（transactionId = 0）", "payload": {"transactionId": 0, "idTagInfo": {"status": "Accepted"}}}
+      ],
+      "notes": [
+        "{{seq}} 每次自动加 1，保证交易 ID 不重复。",
+        "回复 Blocked 等之后，如 StopTransactionOnInvalidId = true，充电桩应发 StopTransaction（reason = DeAuthorized）。"
+      ]
+    },
+    {
+      "action": "StopTransaction", "dir": "cs2csms", "cat": "交易",
+      "summary": "交易结束。",
+      "desc": "如果请求带 idTag（例如刷卡结束），CSMS 应在回复中给出 idTagInfo。",
+      "req": [
+        ["transactionId", "integer", "1", "交易 ID"],
+        ["idTag", "IdToken", "0..1", "结束交易的卡号"],
+        ["meterStop", "integer", "1", "结束时电表读数（Wh）"],
+        ["timestamp", "dateTime", "1", "结束时间"],
+        ["reason", "Reason", "0..1", "结束原因（不填表示 Local）"],
+        ["transactionData", "MeterValue", "0..*", "交易计量数据"]
+      ],
+      "res": [["idTagInfo", "IdTagInfo", "0..1", "请求带 idTag 时返回"]],
+      "requestPresets": [{"name": "示例", "payload": {"transactionId": 1, "meterStop": 1000, "timestamp": "{{now}}", "reason": "Local"}}],
+      "responsePresets": [
+        {"name": "标准（带 idTag 时回 Accepted，否则空）", "payload": {"idTagInfo": {"status": "Accepted"}}, "omitUnless": {"idTagInfo": "idTag"}},
+        {"name": "空回复 {}", "payload": {}},
+        {"name": "Accepted", "payload": {"idTagInfo": {"status": "Accepted"}}},
+        {"name": "Invalid", "payload": {"idTagInfo": {"status": "Invalid"}}}
+      ],
+      "notes": ["StopTransaction 发送失败时充电桩会按 TransactionMessageAttempts / TransactionMessageRetryInterval 重发。"]
+    },
+    {
+      "action": "MeterValues", "dir": "cs2csms", "cat": "交易",
+      "summary": "上报电表读数（交易中或交易外）。",
+      "desc": "采样间隔由 MeterValueSampleInterval、ClockAlignedDataInterval 决定；内容由 MeterValuesSampledData 决定。",
+      "req": [
+        ["connectorId", "integer", "1", "枪口编号（0 = 整桩主电表）"],
+        ["transactionId", "integer", "0..1", "所属交易"],
+        ["meterValue", "MeterValue", "1..*", "timestamp + sampledValue（value、context、measurand、unit…）"]
+      ],
+      "res": [],
+      "requestPresets": [{"name": "示例", "payload": {"connectorId": 1, "meterValue": [{"timestamp": "{{now}}", "sampledValue": [{"value": "1234", "measurand": "Energy.Active.Import.Register", "unit": "Wh"}]}]}}],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    },
+    {
+      "action": "RemoteStartTransaction", "dir": "csms2cs", "cat": "远程控制",
+      "summary": "CSMS 远程要求开始充电。",
+      "desc": "回复 Accepted 只表示接受请求。若配置项 <code>AuthorizeRemoteTxRequests</code> = true，充电桩会先发 Authorize；之后发 StartTransaction。",
+      "req": [
+        ["connectorId", "integer", "0..1", "枪口编号（>0）；不填由充电桩决定"],
+        ["idTag", "IdToken", "1", "卡号"],
+        ["chargingProfile", "ChargingProfile", "0..1", "交易用充电曲线（purpose = TxProfile）"]
+      ],
+      "res": [["status", "RemoteStartStopStatus", "1", "Accepted / Rejected"]],
+      "requestPresets": [
+        {"name": "枪 1，卡号 TEST001", "payload": {"connectorId": 1, "idTag": "TEST001"}},
+        {"name": "枪 1，使用最近的 idTag", "payload": {"connectorId": 1, "idTag": "{{lastIdToken}}"}},
+        {"name": "不指定枪", "payload": {"idTag": "TEST001"}},
+        {"name": "枪 1 + 限流 16A", "payload": {"connectorId": 1, "idTag": "TEST001", "chargingProfile": {"chargingProfileId": "{{seq}}", "stackLevel": 0, "chargingProfilePurpose": "TxProfile", "chargingProfileKind": "Relative", "chargingSchedule": {"chargingRateUnit": "A", "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 16}]}}}}
+      ],
+      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
+      "notes": ["若 idTag 之前被回复过 Blocked：AuthorizeRemoteTxRequests = true 时充电桩会再问 CSMS（或查缓存/本地列表）；false 时一般直接启动。"]
+    },
+    {
+      "action": "RemoteStopTransaction", "dir": "csms2cs", "cat": "远程控制",
+      "summary": "CSMS 远程要求结束交易。",
+      "desc": "回复 Accepted 后充电桩发送 StopTransaction（reason = Remote）。",
+      "req": [["transactionId", "integer", "1", "交易 ID"]],
+      "res": [["status", "RemoteStartStopStatus", "1", "Accepted / Rejected"]],
+      "requestPresets": [{"name": "结束最近的交易", "payload": {"transactionId": "{{lastTx}}"}}, {"name": "指定交易 ID", "payload": {"transactionId": 1}}],
+      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
+      "notes": []
+    },
+    {
+      "action": "Reset", "dir": "csms2cs", "cat": "远程控制",
+      "summary": "重启充电桩。",
+      "desc": "<b>Soft</b>：软件重启，先正常结束交易（reason = SoftReset）；<b>Hard</b>：硬重启（reason = HardReset）。",
+      "req": [["type", "ResetType", "1", "Hard / Soft"]],
+      "res": [["status", "ResetStatus", "1", "Accepted / Rejected"]],
+      "requestPresets": [{"name": "Soft", "payload": {"type": "Soft"}}, {"name": "Hard", "payload": {"type": "Hard"}}],
+      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
+      "notes": []
+    },
+    {
+      "action": "UnlockConnector", "dir": "csms2cs", "cat": "远程控制",
+      "summary": "远程解锁枪口。",
+      "desc": "如果枪口上有交易，充电桩应先结束交易（reason = UnlockCommand）再解锁。",
+      "req": [["connectorId", "integer", "1", "枪口编号"]],
+      "res": [["status", "UnlockStatus", "1", "Unlocked / UnlockFailed / NotSupported"]],
+      "requestPresets": [{"name": "枪 1", "payload": {"connectorId": 1}}],
+      "responsePresets": [{"name": "Unlocked", "payload": {"status": "Unlocked"}}],
+      "notes": []
+    },
+    {
+      "action": "TriggerMessage", "dir": "csms2cs", "cat": "远程控制",
+      "summary": "要求充电桩立即发送某条消息。",
+      "desc": "",
+      "req": [["requestedMessage", "MessageTrigger", "1", "BootNotification / DiagnosticsStatusNotification / FirmwareStatusNotification / Heartbeat / MeterValues / StatusNotification"], ["connectorId", "integer", "0..1", "枪口编号"]],
+      "res": [["status", "TriggerMessageStatus", "1", "Accepted / Rejected / NotImplemented"]],
+      "requestPresets": [
+        {"name": "StatusNotification（枪 1）", "payload": {"requestedMessage": "StatusNotification", "connectorId": 1}},
+        {"name": "StatusNotification（全部）", "payload": {"requestedMessage": "StatusNotification"}},
+        {"name": "BootNotification", "payload": {"requestedMessage": "BootNotification"}},
+        {"name": "Heartbeat", "payload": {"requestedMessage": "Heartbeat"}},
+        {"name": "MeterValues（枪 1）", "payload": {"requestedMessage": "MeterValues", "connectorId": 1}},
+        {"name": "FirmwareStatusNotification", "payload": {"requestedMessage": "FirmwareStatusNotification"}},
+        {"name": "DiagnosticsStatusNotification", "payload": {"requestedMessage": "DiagnosticsStatusNotification"}}
+      ],
+      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
+      "notes": []
+    },
+    {
+      "action": "ChangeAvailability", "dir": "csms2cs", "cat": "可用性与状态",
+      "summary": "把整桩（connectorId=0）或某个枪口设为可用/不可用。",
+      "desc": "有交易时回复 Scheduled，交易结束后生效。",
+      "req": [["connectorId", "integer", "1", "枪口编号，0 = 整桩"], ["type", "AvailabilityType", "1", "Inoperative / Operative"]],
+      "res": [["status", "AvailabilityStatus", "1", "Accepted / Rejected / Scheduled"]],
+      "requestPresets": [
+        {"name": "整桩 Inoperative", "payload": {"connectorId": 0, "type": "Inoperative"}},
+        {"name": "整桩 Operative", "payload": {"connectorId": 0, "type": "Operative"}},
+        {"name": "枪 1 Inoperative", "payload": {"connectorId": 1, "type": "Inoperative"}},
+        {"name": "枪 1 Operative", "payload": {"connectorId": 1, "type": "Operative"}}
+      ],
+      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}],
+      "notes": []
+    },
+    {
+      "action": "GetConfiguration", "dir": "csms2cs", "cat": "配置",
+      "summary": "读取配置项。",
+      "desc": "key 不填表示读取全部。",
+      "req": [["key", "CiString50[]", "0..*", "要读取的配置项名称"]],
+      "res": [["configurationKey", "KeyValue[]", "0..*", "key、readonly、value"], ["unknownKey", "CiString50[]", "0..*", "不认识的配置项"]],
+      "requestPresets": [
+        {"name": "全部", "payload": {}},
+        {"name": "认证与交易相关", "payload": {"key": ["AuthorizeRemoteTxRequests", "StopTransactionOnInvalidId", "MaxEnergyOnInvalidId", "LocalAuthorizeOffline", "LocalPreAuthorize", "AuthorizationCacheEnabled", "AllowOfflineTxForUnknownId", "LocalAuthListEnabled"]}},
+        {"name": "通信相关", "payload": {"key": ["HeartbeatInterval", "ConnectionTimeOut", "WebSocketPingInterval", "TransactionMessageAttempts", "TransactionMessageRetryInterval", "MeterValueSampleInterval", "SecurityProfile"]}}
+      ],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "ChangeConfiguration", "dir": "csms2cs", "cat": "配置",
+      "summary": "修改配置项。",
+      "desc": "值一律为字符串。",
+      "req": [["key", "CiString50", "1", "配置项名称"], ["value", "CiString500", "1", "新值"]],
+      "res": [["status", "ConfigurationStatus", "1", "Accepted / Rejected / RebootRequired / NotSupported"]],
+      "requestPresets": [
+        {"name": "StopTransactionOnInvalidId = true", "payload": {"key": "StopTransactionOnInvalidId", "value": "true"}},
+        {"name": "StopTransactionOnInvalidId = false", "payload": {"key": "StopTransactionOnInvalidId", "value": "false"}},
+        {"name": "AuthorizeRemoteTxRequests = true", "payload": {"key": "AuthorizeRemoteTxRequests", "value": "true"}},
+        {"name": "AuthorizeRemoteTxRequests = false", "payload": {"key": "AuthorizeRemoteTxRequests", "value": "false"}},
+        {"name": "AuthorizationCacheEnabled = false", "payload": {"key": "AuthorizationCacheEnabled", "value": "false"}},
+        {"name": "HeartbeatInterval = 60", "payload": {"key": "HeartbeatInterval", "value": "60"}},
+        {"name": "MeterValueSampleInterval = 30", "payload": {"key": "MeterValueSampleInterval", "value": "30"}},
+        {"name": "AuthorizationKey（Basic Auth 密码）", "payload": {"key": "AuthorizationKey", "value": "0123456789abcdef"}}
+      ],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "ClearCache", "dir": "csms2cs", "cat": "本地授权列表与缓存",
+      "summary": "清空授权缓存。",
+      "desc": "",
+      "req": [],
+      "res": [["status", "ClearCacheStatus", "1", "Accepted / Rejected"]],
+      "requestPresets": [{"name": "清空", "payload": {}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "SendLocalList", "dir": "csms2cs", "cat": "本地授权列表与缓存",
+      "summary": "下发本地授权列表。",
+      "desc": "Full = 整个替换；Differential = 增删改（不带 idTagInfo 表示删除）。",
+      "req": [["listVersion", "integer", "1", "版本号"], ["localAuthorizationList", "AuthorizationData[]", "0..*", "idTag + idTagInfo"], ["updateType", "UpdateType", "1", "Differential / Full"]],
+      "res": [["status", "UpdateStatus", "1", "Accepted / Failed / NotSupported / VersionMismatch"]],
+      "requestPresets": [
+        {"name": "Full：TEST001 允许，TEST002 Blocked", "payload": {"listVersion": "{{seq}}", "updateType": "Full", "localAuthorizationList": [{"idTag": "TEST001", "idTagInfo": {"status": "Accepted"}}, {"idTag": "TEST002", "idTagInfo": {"status": "Blocked"}}]}},
+        {"name": "Full：清空", "payload": {"listVersion": "{{seq}}", "updateType": "Full", "localAuthorizationList": []}}
+      ],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "GetLocalListVersion", "dir": "csms2cs", "cat": "本地授权列表与缓存",
+      "summary": "读取本地授权列表版本号。",
+      "desc": "-1 表示不支持，0 表示没有列表。",
+      "req": [],
+      "res": [["listVersion", "integer", "1", ""]],
+      "requestPresets": [{"name": "读取", "payload": {}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "DataTransfer", "dir": "both", "cat": "其他",
+      "summary": "厂商自定义数据交换（双向）。",
+      "desc": "",
+      "req": [["vendorId", "CiString255", "1", "厂商标识"], ["messageId", "CiString50", "0..1", ""], ["data", "string", "0..1", "数据（1.6 中为字符串）"]],
+      "res": [["status", "DataTransferStatus", "1", "Accepted / Rejected / UnknownMessageId / UnknownVendorId"], ["data", "string", "0..1", ""]],
+      "requestPresets": [{"name": "示例", "payload": {"vendorId": "com.example", "messageId": "Test", "data": "hello"}}],
+      "responsePresets": [
+        {"name": "UnknownVendorId（标准默认）", "payload": {"status": "UnknownVendorId"}},
+        {"name": "Accepted", "payload": {"status": "Accepted"}},
+        {"name": "Rejected", "payload": {"status": "Rejected"}},
+        {"name": "UnknownMessageId", "payload": {"status": "UnknownMessageId"}}
+      ],
+      "notes": []
+    },
+    {
+      "action": "SetChargingProfile", "dir": "csms2cs", "cat": "智能充电",
+      "summary": "下发充电曲线。",
+      "desc": "purpose：ChargePointMaxProfile（整桩上限，connectorId = 0）、TxDefaultProfile、TxProfile（需 transactionId）。",
+      "req": [["connectorId", "integer", "1", ""], ["csChargingProfiles", "ChargingProfile", "1", "chargingProfileId、stackLevel、chargingProfilePurpose、chargingProfileKind、chargingSchedule…"]],
+      "res": [["status", "ChargingProfileStatus", "1", "Accepted / Rejected / NotSupported"]],
+      "requestPresets": [
+        {"name": "整桩上限 32A", "payload": {"connectorId": 0, "csChargingProfiles": {"chargingProfileId": 1, "stackLevel": 0, "chargingProfilePurpose": "ChargePointMaxProfile", "chargingProfileKind": "Absolute", "chargingSchedule": {"startSchedule": "{{now}}", "chargingRateUnit": "A", "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 32}]}}}},
+        {"name": "当前交易限流 10A", "payload": {"connectorId": 1, "csChargingProfiles": {"chargingProfileId": 3, "transactionId": "{{lastTx}}", "stackLevel": 1, "chargingProfilePurpose": "TxProfile", "chargingProfileKind": "Relative", "chargingSchedule": {"chargingRateUnit": "A", "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 10}]}}}}
+      ],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "ClearChargingProfile", "dir": "csms2cs", "cat": "智能充电",
+      "summary": "删除充电曲线。",
+      "desc": "",
+      "req": [["id", "integer", "0..1", ""], ["connectorId", "integer", "0..1", ""], ["chargingProfilePurpose", "ChargingProfilePurposeType", "0..1", ""], ["stackLevel", "integer", "0..1", ""]],
+      "res": [["status", "ClearChargingProfileStatus", "1", "Accepted / Unknown"]],
+      "requestPresets": [{"name": "全部", "payload": {}}, {"name": "按 ID（1）", "payload": {"id": 1}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "GetCompositeSchedule", "dir": "csms2cs", "cat": "智能充电",
+      "summary": "查询合成充电计划。",
+      "desc": "",
+      "req": [["connectorId", "integer", "1", ""], ["duration", "integer", "1", "秒"], ["chargingRateUnit", "ChargingRateUnitType", "0..1", "W / A"]],
+      "res": [["status", "GetCompositeScheduleStatus", "1", "Accepted / Rejected"], ["connectorId", "integer", "0..1", ""], ["scheduleStart", "dateTime", "0..1", ""], ["chargingSchedule", "ChargingSchedule", "0..1", ""]],
+      "requestPresets": [{"name": "枪 1，1 小时", "payload": {"connectorId": 1, "duration": 3600, "chargingRateUnit": "A"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "GetDiagnostics", "dir": "csms2cs", "cat": "固件与诊断",
+      "summary": "让充电桩上传诊断文件。",
+      "desc": "进度通过 DiagnosticsStatusNotification 上报。",
+      "req": [["location", "anyURI", "1", "上传地址（FTP/HTTP）"], ["retries", "integer", "0..1", ""], ["retryInterval", "integer", "0..1", ""], ["startTime", "dateTime", "0..1", ""], ["stopTime", "dateTime", "0..1", ""]],
+      "res": [["fileName", "CiString255", "0..1", "将上传的文件名"]],
+      "requestPresets": [{"name": "示例", "payload": {"location": "ftp://user:pass@192.168.1.10/diag/"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "DiagnosticsStatusNotification", "dir": "cs2csms", "cat": "固件与诊断",
+      "summary": "诊断文件上传进度。",
+      "desc": "",
+      "req": [["status", "DiagnosticsStatus", "1", "Idle / Uploaded / UploadFailed / Uploading"]],
+      "res": [],
+      "requestPresets": [],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    },
+    {
+      "action": "UpdateFirmware", "dir": "csms2cs", "cat": "固件与诊断",
+      "summary": "让充电桩下载并安装固件。",
+      "desc": "回复为空；进度通过 FirmwareStatusNotification 上报。",
+      "req": [["location", "anyURI", "1", "固件地址"], ["retries", "integer", "0..1", ""], ["retrieveDate", "dateTime", "1", "开始下载时间"], ["retryInterval", "integer", "0..1", ""]],
+      "res": [],
+      "requestPresets": [{"name": "示例", "payload": {"location": "http://192.168.1.10/firmware.bin", "retrieveDate": "{{now}}"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "FirmwareStatusNotification", "dir": "cs2csms", "cat": "固件与诊断",
+      "summary": "固件更新进度。",
+      "desc": "",
+      "req": [["status", "FirmwareStatus", "1", "Downloaded / DownloadFailed / Downloading / Idle / InstallationFailed / Installing / Installed"]],
+      "res": [],
+      "requestPresets": [],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    },
+    {
+      "action": "ReserveNow", "dir": "csms2cs", "cat": "预约",
+      "summary": "预约枪口。",
+      "desc": "",
+      "req": [["connectorId", "integer", "1", "0 表示任意枪口（需 ReserveConnectorZeroSupported）"], ["expiryDate", "dateTime", "1", ""], ["idTag", "IdToken", "1", ""], ["parentIdTag", "IdToken", "0..1", ""], ["reservationId", "integer", "1", ""]],
+      "res": [["status", "ReservationStatus", "1", "Accepted / Faulted / Occupied / Rejected / Unavailable"]],
+      "requestPresets": [{"name": "枪 1，15 分钟", "payload": {"connectorId": 1, "expiryDate": "{{now+900}}", "idTag": "TEST001", "reservationId": "{{seq}}"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "CancelReservation", "dir": "csms2cs", "cat": "预约",
+      "summary": "取消预约。",
+      "desc": "",
+      "req": [["reservationId", "integer", "1", ""]],
+      "res": [["status", "CancelReservationStatus", "1", "Accepted / Rejected"]],
+      "requestPresets": [{"name": "示例", "payload": {"reservationId": 1}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "ExtendedTriggerMessage", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）触发消息，增加了证书和日志相关消息。",
+      "desc": "",
+      "req": [["requestedMessage", "MessageTriggerEnumType", "1", "BootNotification / LogStatusNotification / FirmwareStatusNotification / Heartbeat / MeterValues / SignChargePointCertificate / StatusNotification"], ["connectorId", "integer", "0..1", ""]],
+      "res": [["status", "TriggerMessageStatusEnumType", "1", "Accepted / Rejected / NotImplemented"]],
+      "requestPresets": [{"name": "SignChargePointCertificate", "payload": {"requestedMessage": "SignChargePointCertificate"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "CertificateSigned", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）下发签名后的证书链。",
+      "desc": "",
+      "req": [["certificateChain", "string[10000]", "1", "PEM"]],
+      "res": [["status", "CertificateSignedStatusEnumType", "1", "Accepted / Rejected"]],
+      "requestPresets": [{"name": "示例（需替换）", "payload": {"certificateChain": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "InstallCertificate", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）安装根证书。",
+      "desc": "",
+      "req": [["certificateType", "CertificateUseEnumType", "1", "CentralSystemRootCertificate / ManufacturerRootCertificate"], ["certificate", "string[5500]", "1", "PEM"]],
+      "res": [["status", "CertificateStatusEnumType", "1", "Accepted / Failed / Rejected"]],
+      "requestPresets": [{"name": "示例（需替换）", "payload": {"certificateType": "CentralSystemRootCertificate", "certificate": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "GetInstalledCertificateIds", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）查询已安装证书。",
+      "desc": "",
+      "req": [["certificateType", "CertificateUseEnumType", "1", ""]],
+      "res": [["status", "GetInstalledCertificateStatusEnumType", "1", "Accepted / NotFound"], ["certificateHashData", "CertificateHashDataType[]", "0..*", ""]],
+      "requestPresets": [{"name": "CentralSystemRootCertificate", "payload": {"certificateType": "CentralSystemRootCertificate"}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "DeleteCertificate", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）删除证书。",
+      "desc": "",
+      "req": [["certificateHashData", "CertificateHashDataType", "1", ""]],
+      "res": [["status", "DeleteCertificateStatusEnumType", "1", "Accepted / Failed / NotFound"]],
+      "requestPresets": [{"name": "示例（需替换）", "payload": {"certificateHashData": {"hashAlgorithm": "SHA256", "issuerNameHash": "", "issuerKeyHash": "", "serialNumber": ""}}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "GetLog", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）上传日志。",
+      "desc": "",
+      "req": [["logType", "LogEnumType", "1", "DiagnosticsLog / SecurityLog"], ["requestId", "integer", "1", ""], ["retries", "integer", "0..1", ""], ["retryInterval", "integer", "0..1", ""], ["log", "LogParametersType", "1", "remoteLocation、oldestTimestamp、latestTimestamp"]],
+      "res": [["status", "LogStatusEnumType", "1", "Accepted / Rejected / AcceptedCanceled"], ["filename", "string[255]", "0..1", ""]],
+      "requestPresets": [{"name": "安全日志", "payload": {"logType": "SecurityLog", "requestId": "{{seq}}", "log": {"remoteLocation": "ftp://user:pass@192.168.1.10/logs/"}}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "SignedUpdateFirmware", "dir": "csms2cs", "cat": "安全扩展",
+      "summary": "（安全扩展）签名固件更新。",
+      "desc": "",
+      "req": [["retries", "integer", "0..1", ""], ["retryInterval", "integer", "0..1", ""], ["requestId", "integer", "1", ""], ["firmware", "FirmwareType", "1", "location、retrieveDateTime、installDateTime、signingCertificate、signature"]],
+      "res": [["status", "UpdateFirmwareStatusEnumType", "1", "Accepted / Rejected / AcceptedCanceled / InvalidCertificate / RevokedCertificate"]],
+      "requestPresets": [{"name": "示例（需替换）", "payload": {"requestId": "{{seq}}", "firmware": {"location": "http://192.168.1.10/fw.bin", "retrieveDateTime": "{{now}}", "signingCertificate": "", "signature": ""}}}],
+      "responsePresets": [],
+      "notes": []
+    },
+    {
+      "action": "SecurityEventNotification", "dir": "cs2csms", "cat": "安全扩展",
+      "summary": "（安全扩展）安全事件。",
+      "desc": "",
+      "req": [["type", "string[50]", "1", ""], ["timestamp", "dateTime", "1", ""], ["techInfo", "string[255]", "0..1", ""]],
+      "res": [],
+      "requestPresets": [],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    },
+    {
+      "action": "SignCertificate", "dir": "cs2csms", "cat": "安全扩展",
+      "summary": "（安全扩展）证书签名请求。",
+      "desc": "",
+      "req": [["csr", "string[5500]", "1", ""]],
+      "res": [["status", "GenericStatusEnumType", "1", "Accepted / Rejected"]],
+      "requestPresets": [],
+      "responsePresets": [{"name": "Accepted", "payload": {"status": "Accepted"}}, {"name": "Rejected", "payload": {"status": "Rejected"}}],
+      "notes": []
+    },
+    {
+      "action": "LogStatusNotification", "dir": "cs2csms", "cat": "安全扩展",
+      "summary": "（安全扩展）日志上传进度。",
+      "desc": "",
+      "req": [["status", "UploadLogStatusEnumType", "1", ""], ["requestId", "integer", "0..1", ""]],
+      "res": [],
+      "requestPresets": [],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    },
+    {
+      "action": "SignedFirmwareStatusNotification", "dir": "cs2csms", "cat": "安全扩展",
+      "summary": "（安全扩展）签名固件更新进度。",
+      "desc": "",
+      "req": [["status", "FirmwareStatusEnumType", "1", ""], ["requestId", "integer", "0..1", ""]],
+      "res": [],
+      "requestPresets": [],
+      "responsePresets": [{"name": "空回复（标准）", "payload": {}}],
+      "notes": []
+    }
+  ],
+  "enums": {
+    "RegistrationStatus": {"desc": "BootNotification 回复状态", "values": [["Accepted", "注册成功"], ["Pending", "暂缓"], ["Rejected", "拒绝"]]},
+    "AuthorizationStatus": {"desc": "授权状态（idTagInfo.status）", "values": [["Accepted", "允许"], ["Blocked", "已冻结/拉黑"], ["Expired", "已过期"], ["Invalid", "无效/未知"], ["ConcurrentTx", "该卡已在其他交易中使用"]]},
+    "ChargePointStatus": {"desc": "枪口状态", "values": [["Available", "空闲"], ["Preparing", "准备中（已插枪或已授权，等待开始）"], ["Charging", "充电中"], ["SuspendedEVSE", "桩端暂停"], ["SuspendedEV", "车端暂停"], ["Finishing", "交易已结束，等待拔枪"], ["Reserved", "已预约"], ["Unavailable", "不可用"], ["Faulted", "故障"]]},
+    "ChargePointErrorCode": {"desc": "错误码", "values": [["NoError", "无错误"], ["ConnectorLockFailure", "枪锁故障"], ["EVCommunicationError", "车桩通信错误"], ["GroundFailure", "接地故障"], ["HighTemperature", "温度过高"], ["InternalError", "内部错误"], ["LocalListConflict", "本地列表与 CSMS 冲突"], ["OtherError", "其他错误"], ["OverCurrentFailure", "过流"], ["OverVoltage", "过压"], ["PowerMeterFailure", "电表故障"], ["PowerSwitchFailure", "开关故障"], ["ReaderFailure", "读卡器故障"], ["ResetFailure", "重启失败"], ["UnderVoltage", "欠压"], ["WeakSignal", "信号弱"]]},
+    "Reason": {"desc": "StopTransaction 结束原因", "values": [["DeAuthorized", "授权被撤销（CSMS 回复非 Accepted）"], ["EmergencyStop", "急停"], ["EVDisconnected", "拔枪"], ["HardReset", "硬重启"], ["Local", "本地结束"], ["Other", "其他"], ["PowerLoss", "断电"], ["Reboot", "重启"], ["Remote", "远程结束"], ["SoftReset", "软重启"], ["UnlockCommand", "收到解锁命令"]]},
+    "MessageTrigger": {"desc": "TriggerMessage 可触发的消息", "values": [["BootNotification", ""], ["DiagnosticsStatusNotification", ""], ["FirmwareStatusNotification", ""], ["Heartbeat", ""], ["MeterValues", ""], ["StatusNotification", ""]]}
+  }
+}

@@ -1,0 +1,55 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Build all targets
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          [[ "$GITHUB_REF" == refs/tags/* ]] || VERSION="dev-${GITHUB_SHA::7}"
+          mkdir -p dist
+          for target in windows/amd64 linux/amd64 linux/arm64; do
+            os=${target%/*}; arch=${target#*/}
+            ext=""; [ "$os" = windows ] && ext=".exe"
+            dir="dist/csms-workbench_${os}_${arch}"
+            mkdir -p "$dir"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.appVersion=${VERSION}" -o "$dir/csms-workbench${ext}" .
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$dir/chargesim${ext}" ./tools/chargesim
+            cp README.md "$dir/"
+            if [ "$os" = windows ]; then
+              (cd dist && zip -qr "csms-workbench_${os}_${arch}.zip" "csms-workbench_${os}_${arch}")
+            else
+              tar -C dist -czf "dist/csms-workbench_${os}_${arch}.tar.gz" "csms-workbench_${os}_${arch}"
+            fi
+          done
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csms-workbench
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz \
+            --title "CSMS Workbench $GITHUB_REF_NAME" \
+            --notes "下载对应系统的压缩包，解压后运行 csms-workbench（Windows 双击 csms-workbench.exe）。使用说明见 README 和程序内置手册。"
